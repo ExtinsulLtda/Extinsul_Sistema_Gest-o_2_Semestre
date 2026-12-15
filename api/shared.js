@@ -3,28 +3,47 @@ const db = require('./db');
 const U = require('./util');
 const { HttpErro, linhas, inteiro, texto, paginacao, resposta, like, atualizaAtrasos, enderecoTexto, enderecoExtintor, COLS_END_CLIENTE } = U;
 
+const PROCEDIMENTOS_EXT = ['Recarga', 'Teste hidrostático', 'Manutenção', 'Garantia', 'Outros'];
+
+function calcularSituacaoPrazo(status, proximaVistoria, hoje, limiteAlerta) {
+  if (status === 'inativo') return 'inativo';
+  if (status === 'em_atraso' || (proximaVistoria && proximaVistoria < hoje)) return 'vencida';
+  if (proximaVistoria && proximaVistoria >= hoje && proximaVistoria <= limiteAlerta) return 'proximo';
+  return 'em_dia';
+}
+
 async function listarExtintores(req, res) {
   await atualizaAtrasos();
   const p = paginacao(req);
   const onde = [], args = [];
   const { q, status, tipo } = req.query;
-  if (q) { onde.push('(e.codigo LIKE ? OR c.nome LIKE ? OR e.local LIKE ?)'); args.push(like(q), like(q), like(q)); }
+  if (q) { onde.push('(e.codigo LIKE ? OR c.nome LIKE ? OR e.local LIKE ? OR e.empresa_ultima_vistoria LIKE ?)'); args.push(like(q), like(q), like(q), like(q)); }
   if (status) { onde.push('e.status = ?'); args.push(status); }
   if (tipo) { onde.push('e.tipo = ?'); args.push(tipo); }
   if (req.query.cliente_id) { onde.push('e.cliente_id = ?'); args.push(Number(req.query.cliente_id)); }
   const W = onde.length ? 'WHERE ' + onde.join(' AND ') : '';
   const base = `FROM extintores e JOIN clientes c ON c.id = e.cliente_id ${W}`;
+  const cfg = await U.getConfig();
+  const hoje = U.hojeISO();
+  const diasAlerta = Math.max(1, Number(cfg.dias_alerta || 7));
+  const limiteAlerta = U.somaDias(diasAlerta, hoje);
   const [tot, r] = await Promise.all([
     db.execute({ sql: `SELECT COUNT(*) AS n ${base}`, args }),
     db.execute({
-      sql: `SELECT e.id, e.codigo, e.tipo, e.status, e.capacidade, e.local, e.proxima_vistoria, e.cliente_id, c.nome AS cliente,
+      sql: `SELECT e.id, e.codigo, e.tipo, e.status, e.capacidade, e.local, e.proxima_vistoria,
+              e.empresa_ultima_vistoria, e.data_ultima_vistoria, e.situacao_procedimento,
+              e.cliente_id, c.nome AS cliente,
               e.cep, e.endereco, e.numero, e.complemento, e.bairro, e.cidade, e.uf, ${COLS_END_CLIENTE},
               (SELECT COUNT(*) FROM fotos f WHERE f.extintor_id = e.id) AS fotos
             ${base} ORDER BY e.codigo LIMIT ? OFFSET ?`,
       args: [...args, p.limit, p.offset],
     }),
   ]);
-  res.json(resposta(linhas(r).map(enderecoExtintor), Number(tot.rows[0].n), p));
+  const itens = linhas(r).map((row) => ({
+    ...enderecoExtintor(row),
+    situacao_prazo: calcularSituacaoPrazo(row.status, row.proxima_vistoria, hoje, limiteAlerta),
+  }));
+  res.json(resposta(itens, Number(tot.rows[0].n), p));
 }
 
 async function detalheExtintor(req, res) {
@@ -34,6 +53,10 @@ async function detalheExtintor(req, res) {
     args: [id],
   });
   if (!e.rows.length) throw new HttpErro(404, 'Extintor não encontrado.');
+  const cfg = await U.getConfig();
+  const hoje = U.hojeISO();
+  const diasAlerta = Math.max(1, Number(cfg.dias_alerta || 7));
+  const limiteAlerta = U.somaDias(diasAlerta, hoje);
   const [v, m] = await Promise.all([
     db.execute({
       sql: `SELECT v.data, v.resultado, v.observacao, u.nome AS operador FROM vistorias v
@@ -46,7 +69,9 @@ async function detalheExtintor(req, res) {
       args: [id],
     }),
   ]);
-  res.json({ extintor: enderecoExtintor({ ...e.rows[0] }), vistorias: linhas(v), manutencoes: linhas(m) });
+  const ext = enderecoExtintor({ ...e.rows[0] });
+  ext.situacao_prazo = calcularSituacaoPrazo(ext.status, ext.proxima_vistoria, hoje, limiteAlerta);
+  res.json({ extintor: ext, vistorias: linhas(v), manutencoes: linhas(m), dias_alerta: diasAlerta });
 }
 
 async function listarClientes(req, res) {
@@ -106,12 +131,19 @@ async function listarOS(req, res) {
 }
 
 async function opcoes(req, res) {
-  const [c, m, v] = await Promise.all([
+  const [c, m, v, cfg] = await Promise.all([
     db.execute('SELECT id, nome FROM clientes ORDER BY nome'),
     db.execute("SELECT id, nome FROM usuarios WHERE perfil = 'motorista' AND ativo = 1 ORDER BY nome"),
     db.execute('SELECT id, placa, modelo FROM veiculos ORDER BY placa'),
+    U.getConfig(),
   ]);
-  res.json({ clientes: linhas(c), motoristas: linhas(m), veiculos: linhas(v) });
+  res.json({
+    clientes: linhas(c),
+    motoristas: linhas(m),
+    veiculos: linhas(v),
+    dias_alerta: Math.max(1, Number(cfg.dias_alerta || 7)),
+    procedimentos: PROCEDIMENTOS_EXT,
+  });
 }
 
 /* ================= localização (endereço) do extintor ================= */
@@ -182,9 +214,16 @@ async function criarExtintor(req, res) {
   const cliente_id = inteiro(b.cliente_id, { nome: 'Cliente', obrig: true });
   if (!(await db.execute({ sql: 'SELECT 1 FROM clientes WHERE id = ?', args: [cliente_id] })).rows.length) throw new HttpErro(400, 'Cliente não encontrado.');
   const tipo = U.opcao(b.tipo, TIPOS, { nome: 'Tipo' });
-  const status = U.opcao(b.status, STATUS, { nome: 'Status', padrao: 'em_dia' });
+  const statusInformado = U.opcao(b.status, STATUS, { nome: 'Status', padrao: 'em_dia' });
   const capacidade = texto(b.capacidade, { nome: 'Capacidade', max: 30 });
   const proxima = U.data(b.proxima_vistoria, { nome: 'Próxima vistoria' });
+  const empresa_ultima_vistoria = texto(b.empresa_ultima_vistoria, { nome: 'Empresa responsável pela última vistoria', max: 120 });
+  const data_ultima_vistoria = U.data(b.data_ultima_vistoria, { nome: 'Data da última vistoria' });
+  const situacao_procedimento = U.opcao(b.situacao_procedimento, PROCEDIMENTOS_EXT, { nome: 'Situação do serviço ou procedimento', obrig: false, padrao: null });
+  // Situação do prazo: calcula automaticamente pela próxima vistoria sem sobrescrever a data registrada
+  const status = statusInformado === 'inativo'
+    ? 'inativo'
+    : (proxima ? (proxima < U.hojeISO() ? 'em_atraso' : 'em_dia') : statusInformado);
   const loc = validaLocalizacao(b);
   const imagem = b.imagem ? validaImagem(b) : null;
   let codigo = texto(b.codigo, { nome: 'Código', max: 20 });
@@ -197,8 +236,16 @@ async function criarExtintor(req, res) {
   }
   if ((await db.execute({ sql: 'SELECT 1 FROM extintores WHERE codigo = ?', args: [codigo] })).rows.length) throw new HttpErro(409, 'Já existe um extintor com esse código.');
   const stmts = [{
-    sql: 'INSERT INTO extintores(codigo, cliente_id, tipo, status, capacidade, proxima_vistoria, local, cep, endereco, numero, complemento, bairro, cidade, uf) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    args: [codigo, cliente_id, tipo, status, capacidade, proxima, ...argsLoc(loc)],
+    sql: `INSERT INTO extintores(
+            codigo, cliente_id, tipo, status, capacidade, proxima_vistoria,
+            empresa_ultima_vistoria, data_ultima_vistoria, situacao_procedimento,
+            local, cep, endereco, numero, complemento, bairro, cidade, uf
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    args: [
+      codigo, cliente_id, tipo, status, capacidade, proxima,
+      empresa_ultima_vistoria, data_ultima_vistoria, situacao_procedimento,
+      ...argsLoc(loc),
+    ],
   }];
   if (imagem) stmts.push({
     sql: 'INSERT INTO fotos(data, extintor_id, operador_id, descricao, imagem) VALUES (?,(SELECT id FROM extintores WHERE codigo = ?),?,?,?)',

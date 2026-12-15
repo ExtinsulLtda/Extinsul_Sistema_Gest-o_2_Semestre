@@ -163,6 +163,9 @@ async function migrar(opcoes = {}) {
   for (const c of ['endereco', 'numero', 'complemento', 'bairro', 'cidade', 'uf']) await addCol('extintores', c, 'TEXT');
   const novaCap = await addCol('extintores', 'capacidade', 'TEXT');
   await addCol('extintores', 'local', 'TEXT');
+  await addCol('extintores', 'empresa_ultima_vistoria', 'TEXT');
+  await addCol('extintores', 'data_ultima_vistoria', 'TEXT');
+  await addCol('extintores', 'situacao_procedimento', 'TEXT');
   await addCol('ordens_servico', 'descricao', 'TEXT');
   await addCol('ordens_servico', 'veiculo_id', 'INTEGER REFERENCES veiculos(id)');
 
@@ -212,6 +215,9 @@ async function migrar(opcoes = {}) {
   const reservasSql = opcoes.reservasSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '004_reservas.sql'), 'utf8');
   await db.executeMultiple(reservasSql);
   await addCol('reservas_linhas', 'cliente_id', 'INTEGER REFERENCES clientes(id)');
+  // Preferências de acessibilidade por usuário: idempotente e aditivo
+  const acessibilidadeSql = opcoes.acessibilidadeSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '006_acessibilidade.sql'), 'utf8');
+  await db.executeMultiple(acessibilidadeSql);
   await db.batch([
     'CREATE INDEX IF NOT EXISTS idx_manut_ext ON manutencoes(extintor_id)',
     'CREATE INDEX IF NOT EXISTS idx_fotos_data ON fotos(data)',

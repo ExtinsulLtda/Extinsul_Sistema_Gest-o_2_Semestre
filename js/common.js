@@ -223,6 +223,12 @@
 
   /* ---------- formulário em modal ---------- */
   function campoHTML(c, valores) {
+    if (c.tipo === 'secao') {
+      return `<div class="cheio form-secao"><h4>${esc(c.rotulo)}</h4>${c.ajuda ? `<p class="ajuda">${esc(c.ajuda)}</p>` : ''}</div>`;
+    }
+    if (c.tipo === 'bloco') {
+      return `<div class="${c.largura === 'metade' ? '' : 'cheio'}${c.classe ? ' ' + esc(c.classe) : ''}"${c.id ? ` id="${esc(c.id)}"` : ''}>${c.html || ''}</div>`;
+    }
     const v = valores[c.nome] ?? c.padrao ?? '';
     const id = 'f_' + c.nome;
     const cls = c.largura === 'cheio' ? ' cheio' : '';
@@ -234,7 +240,7 @@
     let ctl;
     if (c.tipo === 'select') {
       const ops = (c.opcoes || []).map((o) => `<option value="${esc(o.v)}"${String(o.v) === String(v) ? ' selected' : ''}>${esc(o.t)}</option>`).join('');
-      ctl = `<select id="${id}" name="${c.nome}"${obr}><option value="">${c.obrig ? 'Selecione…' : '—'}</option>${ops}</select>`;
+      ctl = `<select id="${id}" name="${c.nome}"${obr}><option value="">${c.obrig ? 'Selecione…' : (c.vazio || '—')}</option>${ops}</select>`;
     } else if (c.tipo === 'textarea') {
       ctl = `<textarea id="${id}" name="${c.nome}" maxlength="${c.max || 300}"${obr} placeholder="${esc(c.placeholder || '')}">${esc(v)}</textarea>`;
     } else {
@@ -273,7 +279,9 @@
         e.preventDefault();
         const vals = {};
         campos.forEach((c) => {
+          if (c.tipo === 'secao' || c.tipo === 'bloco' || !c.nome) return;
           const el = form.elements[c.nome];
+          if (!el) return;
           vals[c.nome] = c.tipo === 'checkbox' ? el.checked : el.value.trim();
         });
         const btn = m.botoes[1];
@@ -513,30 +521,79 @@
     };
   };
 
-  // Seletor de foto: botões "Galeria / arquivos" e "Tirar foto" (câmera). Adiciona-se ao fim do formulário.
+  // Seletor de foto: aceita modo destacado (usado nos envios do Operador) ou compacto padrão.
   // Devolve { obter() -> dataURL ('' se nenhuma), limpar() }
-  Ex.seletorFoto = (form, { rotulo = 'Foto' } = {}) => {
+  Ex.seletorFoto = (form, { rotulo = 'Foto', destaque = false } = {}) => {
     let imagem = '';
     const caixa = document.createElement('div');
-    caixa.className = 'campo cheio seletor-foto';
-    caixa.innerHTML = `<label>${rotulo}</label>
-      <div class="seletor-botoes">
-        <button type="button" class="btn btn-sm" data-sel="galeria">Galeria / arquivos</button>
-        <button type="button" class="btn btn-sm" data-sel="camera">Tirar foto</button>
-        <button type="button" class="btn btn-sm btn-perigo" data-sel="remover" style="display:none">Remover</button>
-      </div>
-      <input type="file" accept="image/*" hidden data-in="galeria">
-      <input type="file" accept="image/*" capture="environment" hidden data-in="camera">
-      <img class="foto-previa" style="display:none" alt="Prévia">
-      <small class="mudo">A imagem é reduzida automaticamente antes do envio.</small>`;
+    if (destaque) {
+      caixa.className = 'campo cheio seletor-foto seletor-foto-destaque';
+      caixa.innerHTML = `
+        <div class="sf-destaque-cab">
+          <span class="sf-destaque-ico" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path>
+              <circle cx="12" cy="13" r="4"></circle>
+            </svg>
+          </span>
+          <div class="sf-destaque-tit">
+            <strong>Adicionar foto do extintor</strong>
+            <span>${esc(rotulo)} · Selecione da galeria/arquivos ou fotografe com a câmera</span>
+          </div>
+        </div>
+        <div class="sf-destaque-botoes">
+          <button type="button" class="btn sf-btn-acao sf-btn-upload" data-sel="galeria">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <span>Fazer upload</span>
+          </button>
+          <button type="button" class="btn sf-btn-acao sf-btn-camera" data-sel="camera">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span>Tirar foto</span>
+          </button>
+        </div>
+        <input type="file" accept="image/*" hidden data-in="galeria">
+        <input type="file" accept="image/*" capture="environment" hidden data-in="camera">
+        <div class="sf-previa-wrap" style="display:none">
+          <img class="foto-previa" alt="Prévia da foto selecionada">
+          <div class="sf-previa-acoes">
+            <button type="button" class="btn btn-sm" data-sel="galeria">Substituir imagem</button>
+            <button type="button" class="btn btn-sm btn-perigo" data-sel="remover">Remover</button>
+          </div>
+        </div>
+        <small class="mudo">A imagem é ajustada automaticamente antes de salvar, sem excluir fotos anteriores.</small>`;
+    } else {
+      caixa.className = 'campo cheio seletor-foto';
+      caixa.innerHTML = `<label>${rotulo}</label>
+        <div class="seletor-botoes">
+          <button type="button" class="btn btn-sm" data-sel="galeria">Galeria / arquivos</button>
+          <button type="button" class="btn btn-sm" data-sel="camera">Tirar foto</button>
+          <button type="button" class="btn btn-sm btn-perigo" data-sel="remover" style="display:none">Remover</button>
+        </div>
+        <input type="file" accept="image/*" hidden data-in="galeria">
+        <input type="file" accept="image/*" capture="environment" hidden data-in="camera">
+        <img class="foto-previa" style="display:none" alt="Prévia">
+        <small class="mudo">A imagem é reduzida automaticamente antes do envio.</small>`;
+    }
     (form.querySelector('.form-grid') || form).appendChild(caixa);
-    const prev = caixa.querySelector('img'), rem = caixa.querySelector('[data-sel=remover]');
-    const limpar = () => { imagem = ''; prev.style.display = 'none'; prev.removeAttribute('src'); rem.style.display = 'none'; caixa.querySelectorAll('input').forEach((i) => { i.value = ''; }); };
+    const prev = caixa.querySelector('img');
+    const wrapPrev = caixa.querySelector('.sf-previa-wrap');
+    const rem = caixa.querySelector('[data-sel=remover]');
+    const limpar = () => {
+      imagem = '';
+      prev.removeAttribute('src');
+      if (wrapPrev) wrapPrev.style.display = 'none';
+      else { prev.style.display = 'none'; if (rem) rem.style.display = 'none'; }
+      caixa.querySelectorAll('input').forEach((i) => { i.value = ''; });
+    };
     caixa.querySelectorAll('input[type=file]').forEach((inp) => inp.addEventListener('change', async () => {
       const f = inp.files[0];
       if (!f) return;
-      try { imagem = await Ex.lerImagem(f); prev.src = imagem; prev.style.display = 'block'; rem.style.display = ''; }
-      catch (e) { limpar(); Ex.toast(e.message, true); }
+      try {
+        imagem = await Ex.lerImagem(f);
+        prev.src = imagem;
+        if (wrapPrev) wrapPrev.style.display = 'block';
+        else { prev.style.display = 'block'; if (rem) rem.style.display = ''; }
+      } catch (e) { limpar(); Ex.toast(e.message, true); }
     }));
     caixa.addEventListener('click', (ev) => {
       const b = ev.target.closest('[data-sel]');
@@ -548,15 +605,23 @@
   };
 
   // Formulário de envio de foto. salvar(valores, imagemDataURL)
-  Ex.formFoto = ({ titulo = 'Enviar foto', extras = [], aoMontar, salvar }) => {
+  Ex.formFoto = ({ titulo = 'Enviar foto', extras = [], aoMontar, salvar, destaque = false } = {}) => {
     let sel;
     return Ex.formModal({
       titulo, textoSalvar: 'Enviar',
       campos: [...extras, { nome: 'descricao', rotulo: 'Descrição', max: 200, largura: 'cheio' }],
-      aoMontar: (form, m) => { sel = Ex.seletorFoto(form); if (aoMontar) aoMontar(form, m); },
+      aoMontar: (form, m) => { sel = Ex.seletorFoto(form, { rotulo: 'Foto do equipamento', destaque }); if (aoMontar) aoMontar(form, m); },
       salvar: async (v) => { if (!sel.obter()) throw new Error('Selecione uma imagem válida.'); await salvar(v, sel.obter()); },
     });
   };
+
+  function badgePrazoDetalhe(ext) {
+    const sit = ext.situacao_prazo;
+    if (sit === 'inativo' || ext.status === 'inativo') return '<span class="op-ind op-ind-cinza">Inativo</span>';
+    if (sit === 'vencida' || ext.status === 'em_atraso') return '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Vencido / Em atraso</span>';
+    if (sit === 'proximo') return '<span class="op-ind op-ind-amarelo"><span class="op-ind-ponto" aria-hidden="true"></span>Próximo do vencimento</span>';
+    return '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
+  }
 
   /* ---------- detalhes reutilizáveis ---------- */
   Ex.verExtintor = async (perfil, id) => {
@@ -571,8 +636,9 @@
       const corpo = `<div class="detalhe-grid">
           <div><span>Código</span>${esc(e.codigo)}</div><div><span>Cliente</span>${esc(e.cliente)}</div>
           <div><span>Tipo</span>${esc(e.tipo)}</div><div><span>Capacidade</span>${esc(e.capacidade || '—')}</div>
-          <div><span>Local de instalação</span>${esc(e.local || '—')}</div><div><span>Status</span>${Ex.badge('ext', e.status)}</div>
-          <div><span>Próxima vistoria</span>${Ex.fmtData(e.proxima_vistoria) || '—'}</div>
+          <div><span>Local de instalação</span>${esc(e.local || '—')}</div><div><span>Situação do prazo</span>${badgePrazoDetalhe(e)}</div>
+          <div><span>Procedimento</span>${esc(e.situacao_procedimento || '—')}</div><div><span>Próxima vistoria</span>${Ex.fmtData(e.proxima_vistoria) || '—'}</div>
+          <div><span>Empresa da última vistoria</span>${esc(e.empresa_ultima_vistoria || '—')}</div><div><span>Data da última vistoria</span>${Ex.fmtData(e.data_ultima_vistoria) || '—'}</div>
           <div style="grid-column:1/-1"><span>Endereço ${e.endereco_proprio ? 'do extintor' : '(fixo do cliente)'}</span>${esc(e.endereco_texto || '—')}
             ${e.endereco_texto ? `  ${Ex.linksRota(e.endereco_texto, { waze: perfil !== 'motorista' })}` : ''}</div></div>
         ${comFotos ? `<h4>Fotos (${fotos.length})</h4>${fotos.length ? `<div class="galeria">${fotos.map((x, i) => `<div class="foto-card">
@@ -590,6 +656,7 @@
           aoClicar: async (mm) => {
             const ok = await Ex.formFoto({
               titulo: `Foto do extintor ${e.codigo}`,
+              destaque: perfil === 'operador',
               salvar: (v, imagem) => Ex.api(`/${perfil}/extintores/${id}/fotos`, { method: 'POST', body: { imagem, descricao: v.descricao } }),
             });
             if (ok) { Ex.toast('Foto enviada.'); mm.fechar(); Ex.verExtintor(perfil, id); }
