@@ -11,19 +11,153 @@
   const salvou = (msg, recarregar) => { Ex.toast(msg); if (recarregar) recarregar(); };
   const verbo = (editar) => (editar ? 'atualizado' : 'cadastrado');
 
+  const ICONES_ATALHO = {
+    extintores: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6v3H9z"/><path d="M12 6v2"/><rect x="7" y="8" width="10" height="13" rx="3"/><path d="M17 10h2a2 2 0 0 1 2 2v4"/></svg>',
+    clientes: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    calendario: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    relatorios: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>',
+    funcionarios: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    reservas: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="9" y1="10" x2="9" y2="20"/></svg>',
+    pecas: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+    config: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+  };
+
+  const ICONE_CLIENTE_NOV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+
   /* ---------------------------------------------------------
      INÍCIO
   --------------------------------------------------------- */
   async function inicio(cont, { sessao, api }) {
     const d = await api('/dashboard');
     const dt = Ex.dataExtensa();
+    const nomeUsuario = d.usuario_nome || (sessao && sessao.nome) || 'Gerente';
+    const novidades = Array.isArray(d.novidades) ? d.novidades : [];
     const a = d.total ? (d.em_dia / d.total) * 100 : 0;
     const b = d.total ? ((d.em_dia + d.em_atraso) / d.total) * 100 : 0;
+
+    const blocoNovidades = novidades.length
+      ? `<div class="ger-novidades-lista">
+          ${novidades.map((n) => {
+            const detalhes = [n.tipo, n.capacidade, n.local, n.situacao_procedimento].filter(Boolean).join(' · ');
+            const ultimaVist = n.data_ultima_vistoria ? fmtData(n.data_ultima_vistoria) : 'Não informada';
+            const ultimaTxt = n.empresa_ultima_vistoria ? `${ultimaVist} (${n.empresa_ultima_vistoria})` : ultimaVist;
+            const vencTxt = fmtData(n.data_vencimento) || 'Não informado';
+            const proxTxt = fmtData(n.proxima_vistoria_antecipada) || 'Não informada';
+            return `
+              <button type="button" class="ger-nov-card" data-ver-extintor="${Number(n.id)}">
+                <div class="ger-nov-corpo">
+                  <div class="ger-nov-cliente-bloco">
+                    <span class="ger-nov-cliente-ico" aria-hidden="true">${ICONE_CLIENTE_NOV}</span>
+                    <strong class="ger-nov-cliente-nome">${esc(n.cliente)}</strong>
+                  </div>
+                  <div class="ger-nov-ext-linha">
+                    <span class="ger-nov-ext-cod">${esc(n.codigo)}</span>
+                    ${detalhes ? `<span class="ger-nov-sep" aria-hidden="true">·</span><span class="ger-nov-ext-det">${esc(detalhes)}</span>` : ''}
+                  </div>
+                  <div class="ger-nov-meta">
+                    <span>Cadastro: <strong>${esc(fmtData(n.criado_em) || '—')}</strong></span>
+                    <span class="ger-nov-sep" aria-hidden="true">·</span>
+                    <span>Última vistoria: <strong>${esc(ultimaTxt)}</strong></span>
+                  </div>
+                  <div class="ger-nov-prazos">
+                    <span class="ger-nov-venc-destaque">Data de vencimento: <strong>${esc(vencTxt)}</strong></span>
+                    <span class="ger-nov-prox-vist">Próxima vistoria: <strong>${esc(proxTxt)}</strong></span>
+                  </div>
+                </div>
+                <div class="ger-nov-midia">
+                  ${n.foto
+                    ? `<div class="ger-nov-foto"><img src="${esc(n.foto)}" alt="Foto do extintor ${esc(n.codigo)}" referrerpolicy="no-referrer"></div>`
+                    : `<div class="ger-nov-foto ger-nov-sem-foto"><span class="ger-nov-sem-foto-ico" aria-hidden="true">${ICONE_CLIENTE_NOV}</span><span>Sem foto</span></div>`}
+                </div>
+              </button>`;
+          }).join('')}
+        </div>`
+      : '<div class="box ger-novidades-vazio">Nenhuma novidade no momento</div>';
+
     cont.innerHTML = `
-      <div class="titulo">
-        <div class="saudar"><h2>Olá, ${esc(sessao.nome.split(' ')[0])}!</h2><p>Aqui está o resumo do sistema hoje.</p></div>
-        <p>${dt.dia}<br>${dt.semana}</p>
-      </div>
+      <section class="ger-boas-vindas" aria-label="Boas-vindas ao painel do gerente">
+        <div class="ger-boas-vindas-txt">
+          <h2>Olá, ${esc(nomeUsuario)}!</h2>
+          <p class="ger-perfil-rotulo">Perfil: Gerente</p>
+        </div>
+        <div class="ger-boas-vindas-data">${dt.dia}<br>${dt.semana}</div>
+      </section>
+
+      <section class="ger-acoes-secao" aria-label="Atalhos do gerente">
+        <div class="op-acoes-grid ger-acoes-grid">
+          <button type="button" class="op-bloco ger-bloco-vermelho" data-ir="extintores">
+            <span class="op-bloco-ico">${ICONES_ATALHO.extintores}</span>
+            <span class="op-bloco-txt">
+              <strong>Extintores</strong>
+              <span>Cadastro, prazos e detalhes</span>
+            </span>
+          </button>
+
+          <button type="button" class="op-bloco ger-bloco-verde-azulado" data-ir="clientes">
+            <span class="op-bloco-ico">${ICONES_ATALHO.clientes}</span>
+            <span class="op-bloco-txt">
+              <strong>Clientes</strong>
+              <span>Empresas, contatos e endereços</span>
+            </span>
+          </button>
+
+          <button type="button" class="op-bloco ger-bloco-azul" data-ir="calendario">
+            <span class="op-bloco-ico">${ICONES_ATALHO.calendario}</span>
+            <span class="op-bloco-txt">
+              <strong>Calendário</strong>
+              <span>Agenda e programação</span>
+            </span>
+          </button>
+
+          <button type="button" class="op-bloco ger-bloco-roxo" data-ir="relatorios">
+            <span class="op-bloco-ico">${ICONES_ATALHO.relatorios}</span>
+            <span class="op-bloco-txt">
+              <strong>Relatórios</strong>
+              <span>Vencimentos, vistorias e OS</span>
+            </span>
+          </button>
+
+          <button type="button" class="op-bloco ger-bloco-verde" data-ir="funcionarios">
+            <span class="op-bloco-ico">${ICONES_ATALHO.funcionarios}</span>
+            <span class="op-bloco-txt">
+              <strong>Funcionários</strong>
+              <span>Operadores, motoristas e PINs</span>
+            </span>
+          </button>
+
+          <button type="button" class="op-bloco ger-bloco-azul-marinho" data-ir="reservas">
+            <span class="op-bloco-ico">${ICONES_ATALHO.reservas}</span>
+            <span class="op-bloco-txt">
+              <strong>Reservas</strong>
+              <span>Tabelas e empréstimos</span>
+            </span>
+          </button>
+
+          <button type="button" class="op-bloco ger-bloco-laranja" data-ir="pecas">
+            <span class="op-bloco-ico">${ICONES_ATALHO.pecas}</span>
+            <span class="op-bloco-txt">
+              <strong>Peças</strong>
+              <span>Peças global e travas e cordões</span>
+            </span>
+          </button>
+
+          <button type="button" class="op-bloco ger-bloco-cinza-escuro" data-ir="config">
+            <span class="op-bloco-ico">${ICONES_ATALHO.config}</span>
+            <span class="op-bloco-txt">
+              <strong>Configurações</strong>
+              <span>Empresa, alertas e senha</span>
+            </span>
+          </button>
+        </div>
+      </section>
+
+      <section class="ger-novidades-secao" aria-label="Novidades">
+        <div class="ger-novidades-cabecalho">
+          <h3>Novidades</h3>
+        </div>
+        ${blocoNovidades}
+      </section>
+
       <div class="cards quatro">
         <div data-ir="extintores" class="link-card">${Ex.card({ icone: '▣', cor: 'vermelho', titulo: 'Total de Extintores', valor: d.total, info: 'Em todas as unidades' })}</div>
         <div data-ir="extintores">${Ex.card({ icone: '✓', cor: 'verde', titulo: 'Em Dia', valor: d.em_dia, info: Ex.pct(d.em_dia, d.total) + ' do total' })}</div>
@@ -65,9 +199,26 @@
         <div class="botaoInferior" data-ir="relatorios"><span>▤</span>Relatórios<br><small>Gerar relatórios</small></div>
       </div>`;
     cont.addEventListener('click', (e) => {
+      const cardExt = e.target.closest('[data-ver-extintor]');
+      if (cardExt) {
+        const idExt = Number(cardExt.dataset.verExtintor);
+        if (idExt) Ex.verExtintor('gerente', idExt);
+        return;
+      }
       const alvo = e.target.closest('[data-ir]');
       if (alvo) location.hash = '#' + alvo.dataset.ir;
     });
+  }
+
+  /* ---------------------------------------------------------
+     CALENDÁRIO
+  --------------------------------------------------------- */
+  async function calendario(cont) {
+    cont.innerHTML = `
+      <div class="box ger-calendario-box">
+        <div class="boxTitulo">Calendário</div>
+        <p class="mudo ger-calendario-aviso">Em breve</p>
+      </div>`;
   }
 
   /* ---------------------------------------------------------
@@ -510,6 +661,6 @@
   // Módulos externos (reservas.js e pecas.js carregados antes deste arquivo).
   const reservas = window.ExReservas ? window.ExReservas.pagina : undefined;
   const pecas = window.ExGerentePecas ? window.ExGerentePecas.pagina : undefined;
-  Ex.app({ perfil: 'gerente', paginas: { inicio, extintores, clientes, os, relatorios, funcionarios, veiculos, ...(reservas ? { reservas } : {}), ...(pecas ? { pecas } : {}), config } });
+  Ex.app({ perfil: 'gerente', paginas: { inicio, extintores, clientes, calendario, os, relatorios, funcionarios, veiculos, ...(reservas ? { reservas } : {}), ...(pecas ? { pecas } : {}), config } });
   if (window.ExGerentePecas) window.ExGerentePecas.iniciar(Ex.apiDe('gerente'));
 })();

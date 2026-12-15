@@ -2651,4 +2651,277 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     .op-fab-acess, .op-acess-painel{ display:none !important; }
 }
 
+/* ==========================================================
+   PAINEL DO GERENTE — TELA INICIAL, ATALHOS E NOVIDADES
+   ========================================================== */
+#gerente .ger-boas-vindas{
+    display:flex;
+    align-items:flex-end;
+    justify-content:space-between;
+    gap:12px;
+    flex-wrap:wrap;
+    margin-bottom:14px;
+    padding-bottom:10px;
+    border-bottom:1px solid #dde3ea;
+}
+#gerente .ger-boas-vindas-txt h2{
+    font-family:'Oswald', sans-serif;
+    font-size:26px;
+    line-height:1.15;
+    color:#1c232d;
+    letter-spacing:0.2px;
+}
+#gerente .ger-perfil-rotulo{
+    margin-top:4px;
+    font-size:13px;
+    font-weight:600;
+    color:#991b1b;
+}
+#gerente .ger-boas-vindas-data{
+    font-size:12px;
+    line-height:1.4;
+    color:#64748b;
+    text-align:right;
+    font-variant-numeric:tabular-nums;
+}
+
+#gerente .ger-acoes-secao{
+    margin-bottom:16px;
+}
+#gerente .ger-bloco-vermelho{ background:#b91c1c; border-color:#991b1b; }
+#gerente .ger-bloco-verde-azulado{ background:#0f6b6e; border-color:#0b5254; }
+#gerente .ger-bloco-azul{ background:#0b5ed7; border-color:#094cb0; }
+#gerente .ger-bloco-roxo{ background:#6d28d9; border-color:#5b21b6; }
+#gerente .ger-bloco-verde{ background:#0f7a4d; border-color:#0b5e3b; }
+#gerente .ger-bloco-azul-marinho{ background:#1e3a8a; border-color:#172554; }
+#gerente .ger-bloco-laranja{ background:#c2410c; border-color:#9a3412; }
+#gerente .ger-bloco-cinza-escuro{ background:#374151; border-color:#1f2937; }
+
+#gerente .ger-novidades-secao{
+    margin-bottom:16px;
+}
+#gerente .ger-novidades-cabecalho{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    margin-bottom:8px;
+}
+#gerente .ger-novidades-cabecalho h3{
+    font-family:'Oswald', sans-serif;
+    font-size:19px;
+    font-weight:600;
+    color:#1c232d;
+    letter-spacing:0.2px;
+}
+#gerente .ger-novidades-vazio{
+    padding:20px 16px;
+    text-align:center;
+    color:#64748b;
+    font-size:14px;
+    font-weight:500;
+}
+#gerente .ger-novidades-lista{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+}
+#gerente .ger-nov-card{
+    width:100%;
+    display:flex;
+    align-items:stretch;
+    justify-content:space-between;
+    gap:16px;
+    background:#ffffff;
+    border:1px solid #d8dee6;
+    border-radius:10px;
+    padding:14px 16px;
+    text-align:left;
+    color:#1f2937;
+    cursor:pointer;
+    box-shadow:0 1px 4px rgba(15, 23, 42, 0.05);
+    transition:transform .16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .16s ease, border-color .16s ease;
+}
+#gerente .ger-nov-card:hover{
+    transform:translateY(-1px);
+    border-color:#94a3b8;
+    box-shadow:0 6px 16px rgba(15, 23, 42, 0.09);
+}
+#gerente .ger-nov-card:focus-visible{
+    outline:2px solid #0b5ed7;
+    outline-offset:2px;
+}
+#gerente .ger-nov-corpo{
+    flex:1 1 auto;
+    min-width:0;
+    display:flex;
+    flex-direction:column;
+    gap:7px;
+}
+#gerente .ger-nov-cliente-bloco{
+    display:flex;
+    flex-direction:column;
+    align-items:flex-start;
+    gap:3px;
+}
+#gerente .ger-nov-cliente-ico{
+    width:24px;
+    height:24px;
+    border-radius:6px;
+    background:#f1f5f9;
+    border:1px solid #e2e8f0;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    color:#334155;
+    flex-shrink:0;
+}
+#gerente .ger-nov-cliente-ico svg{
+    width:14px;
+    height:14px;
+    stroke:currentColor;
+    fill:none;
+    stroke-width:2;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+}
+#gerente .ger-nov-cliente-nome{
+    font-size:15.5px;
+    font-weight:700;
+    line-height:1.25;
+    color:#0f172a;
+    word-break:break-word;
+}
+#gerente .ger-nov-ext-linha{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:6px;
+    font-size:13.5px;
+    color:#334155;
+}
+#gerente .ger-nov-ext-cod{
+    font-weight:700;
+    color:#111827;
+    font-variant-numeric:tabular-nums;
+}
+#gerente .ger-nov-sep{
+    color:#94a3b8;
+}
+#gerente .ger-nov-meta{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:6px;
+    font-size:12.5px;
+    color:#475569;
+    font-variant-numeric:tabular-nums;
+}
+#gerente .ger-nov-meta strong{
+    color:#1e293b;
+    font-weight:600;
+}
+#gerente .ger-nov-prazos{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:8px;
+    margin-top:2px;
+    font-variant-numeric:tabular-nums;
+}
+#gerente .ger-nov-venc-destaque{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    padding:4px 10px;
+    border-radius:6px;
+    background:#fef2f2;
+    border:1px solid #fecaca;
+    color:#991b1b;
+    font-size:12.5px;
+    font-weight:600;
+}
+#gerente .ger-nov-venc-destaque strong{
+    font-weight:700;
+    color:#7f1d1d;
+}
+#gerente .ger-nov-prox-vist{
+    display:inline-flex;
+    align-items:center;
+    gap:5px;
+    padding:4px 10px;
+    border-radius:6px;
+    background:#eff6ff;
+    border:1px solid #bfdbfe;
+    color:#1e40af;
+    font-size:12.5px;
+    font-weight:600;
+}
+#gerente .ger-nov-prox-vist strong{
+    font-weight:700;
+    color:#1e3a8a;
+}
+#gerente .ger-nov-midia{
+    display:flex;
+    align-items:center;
+    flex-shrink:0;
+}
+#gerente .ger-nov-foto{
+    width:96px;
+    height:96px;
+    border-radius:8px;
+    border:1px solid #d1d5db;
+    background:#f8fafc;
+    overflow:hidden;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+}
+#gerente .ger-nov-foto img{
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    display:block;
+}
+#gerente .ger-nov-sem-foto{
+    flex-direction:column;
+    gap:5px;
+    padding:8px;
+    text-align:center;
+    color:#64748b;
+    font-size:11.5px;
+    font-weight:600;
+}
+#gerente .ger-nov-sem-foto-ico svg{
+    width:26px;
+    height:26px;
+    stroke:#64748b;
+    fill:none;
+    stroke-width:1.8;
+    stroke-linecap:round;
+    stroke-linejoin:round;
+}
+
+#gerente .ger-calendario-box{
+    padding:28px 22px;
+}
+#gerente .ger-calendario-aviso{
+    margin-top:8px;
+    font-size:15px;
+}
+
+@media(max-width:600px){
+    #gerente .ger-boas-vindas-data{
+        text-align:left;
+    }
+    #gerente .ger-nov-card{
+        padding:12px;
+        gap:12px;
+    }
+    #gerente .ger-nov-foto{
+        width:76px;
+        height:76px;
+    }
+}
+
+
 

@@ -26,7 +26,7 @@ r.get('/dashboard', wrap(async (req, res) => {
   const cfg = await U.getConfig();
   const dias = Number(cfg.dias_alerta) || 7;
   const hoje = hojeISO(), ate = somaDias(dias);
-  const [tot, prox, osr, venc, osab] = await Promise.all([
+  const [tot, prox, osr, venc, osab, nov] = await Promise.all([
     db.execute('SELECT status, COUNT(*) AS n FROM extintores GROUP BY status'),
     db.execute({ sql: "SELECT COUNT(*) AS n FROM extintores WHERE status='em_dia' AND proxima_vistoria BETWEEN ? AND ?", args: [hoje, ate] }),
     db.execute(`${S.SELECT_OS} ORDER BY o.data DESC, o.id DESC LIMIT 5`),
@@ -37,14 +37,45 @@ r.get('/dashboard', wrap(async (req, res) => {
       args: [hoje, ate],
     }),
     db.execute("SELECT COUNT(*) AS n FROM ordens_servico WHERE status != 'concluida'"),
+    db.execute({
+      sql: `SELECT e.id, e.codigo, e.tipo, e.capacidade, e.local, e.status,
+                   e.situacao_procedimento, e.cliente_id, c.nome AS cliente,
+                   e.criado_em, e.empresa_ultima_vistoria,
+                   COALESCE(
+                     e.data_ultima_vistoria,
+                     (SELECT v.data FROM vistorias v WHERE v.extintor_id = e.id ORDER BY v.data DESC, v.id DESC LIMIT 1)
+                   ) AS data_ultima_vistoria,
+                   COALESCE(e.data_vencimento, e.proxima_vistoria) AS data_vencimento,
+                   e.proxima_vistoria,
+                   u.nome AS operador_nome,
+                   (SELECT f.imagem FROM fotos f WHERE f.extintor_id = e.id ORDER BY f.id DESC LIMIT 1) AS foto
+            FROM extintores e
+            JOIN clientes c ON c.id = e.cliente_id
+            LEFT JOIN usuarios u ON u.id = e.criado_por_id
+            LEFT JOIN extintores_novidades n ON n.extintor_id = e.id
+            WHERE e.criado_por_perfil = 'operador' OR n.id IS NOT NULL
+            ORDER BY COALESCE(e.criado_em, '') DESC, e.id DESC
+            LIMIT 12`,
+      args: [],
+    }),
   ]);
   const cont = { em_dia: 0, em_atraso: 0, inativo: 0 };
   tot.rows.forEach((x) => { cont[x.status] = Number(x.n); });
+  const novidades = linhas(nov).map((item) => {
+    const vencimento = item.data_vencimento || item.proxima_vistoria || null;
+    return {
+      ...item,
+      data_vencimento: vencimento,
+      proxima_vistoria_antecipada: vencimento ? U.subtrairMesesISO(vencimento, 1) : null,
+    };
+  });
   res.json({
+    usuario_nome: req.user.nome,
     total: cont.em_dia + cont.em_atraso + cont.inativo, ...cont,
     proximas_vistorias: Number(prox.rows[0].n),
     os_abertas: Number(osab.rows[0].n),
     ordens_recentes: linhas(osr), vencimentos: linhas(venc), dias,
+    novidades,
   });
 }));
 

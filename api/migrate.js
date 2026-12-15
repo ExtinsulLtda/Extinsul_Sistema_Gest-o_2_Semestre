@@ -166,6 +166,22 @@ async function migrar(opcoes = {}) {
   await addCol('extintores', 'empresa_ultima_vistoria', 'TEXT');
   await addCol('extintores', 'data_ultima_vistoria', 'TEXT');
   await addCol('extintores', 'situacao_procedimento', 'TEXT');
+  await addCol('extintores', 'criado_em', 'TEXT');
+  await addCol('extintores', 'criado_por_id', 'INTEGER REFERENCES usuarios(id)');
+  await addCol('extintores', 'criado_por_perfil', 'TEXT');
+  await addCol('extintores', 'data_vencimento', 'TEXT');
+  await db.execute(`CREATE TABLE IF NOT EXISTS extintores_novidades (
+       id               INTEGER PRIMARY KEY AUTOINCREMENT,
+       extintor_id      INTEGER NOT NULL UNIQUE REFERENCES extintores(id) ON DELETE CASCADE,
+       operador_id      INTEGER REFERENCES usuarios(id),
+       criado_em        TEXT NOT NULL,
+       status_aprovacao TEXT NOT NULL DEFAULT 'pendente' CHECK (status_aprovacao IN ('pendente','aprovado','recusado')),
+       aprovado_por     INTEGER REFERENCES usuarios(id),
+       aprovado_em      TEXT,
+       motorista_id     INTEGER REFERENCES usuarios(id),
+       enviado_em       TEXT,
+       observacao       TEXT
+     )`);
   await addCol('ordens_servico', 'descricao', 'TEXT');
   await addCol('ordens_servico', 'veiculo_id', 'INTEGER REFERENCES veiculos(id)');
 

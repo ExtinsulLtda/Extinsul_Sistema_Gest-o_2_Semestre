@@ -235,15 +235,20 @@ async function criarExtintor(req, res) {
     codigo = 'EXT-' + String(n + 1).padStart(3, '0');
   }
   if ((await db.execute({ sql: 'SELECT 1 FROM extintores WHERE codigo = ?', args: [codigo] })).rows.length) throw new HttpErro(409, 'Já existe um extintor com esse código.');
+  const criadoEm = U.agoraLocalISO();
+  const criadoPorId = req.user && req.user.id ? req.user.id : null;
+  const criadoPorPerfil = req.user && req.user.perfil ? req.user.perfil : null;
   const stmts = [{
     sql: `INSERT INTO extintores(
             codigo, cliente_id, tipo, status, capacidade, proxima_vistoria,
             empresa_ultima_vistoria, data_ultima_vistoria, situacao_procedimento,
+            criado_em, criado_por_id, criado_por_perfil,
             local, cep, endereco, numero, complemento, bairro, cidade, uf
-          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     args: [
       codigo, cliente_id, tipo, status, capacidade, proxima,
       empresa_ultima_vistoria, data_ultima_vistoria, situacao_procedimento,
+      criadoEm, criadoPorId, criadoPorPerfil,
       ...argsLoc(loc),
     ],
   }];

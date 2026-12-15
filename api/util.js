@@ -7,10 +7,27 @@ class HttpErro extends Error {
 
 const TZ = 'America/Sao_Paulo';
 const hojeISO = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ });
+const agoraLocalISO = () => {
+  const d = new Date();
+  const dataSP = d.toLocaleDateString('en-CA', { timeZone: TZ });
+  const horaSP = d.toLocaleTimeString('en-GB', { timeZone: TZ, hour12: false });
+  return `${dataSP}T${horaSP}`;
+};
 function somaDias(n, base) {
   const d = new Date((base || hojeISO()) + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
+}
+function subtrairMesesISO(iso, meses = 1) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  if (!m) return null;
+  const ano = Number(m[1]), mes = Number(m[2]), dia = Number(m[3]);
+  const total = ano * 12 + (mes - 1) - meses;
+  const novoAno = Math.floor(total / 12);
+  const novoMesZero = ((total % 12) + 12) % 12;
+  const ultimoDia = new Date(Date.UTC(novoAno, novoMesZero + 1, 0)).getUTCDate();
+  const novoDia = Math.min(dia, ultimoDia);
+  return `${String(novoAno).padStart(4, '0')}-${String(novoMesZero + 1).padStart(2, '0')}-${String(novoDia).padStart(2, '0')}`;
 }
 const linhas = (r) => r.rows.map((x) => ({ ...x }));
 
@@ -143,7 +160,7 @@ function enderecoExtintor(r) {
 const like = (s) => `%${String(s).trim()}%`;
 
 module.exports = {
-  HttpErro, wrap, hojeISO, somaDias, linhas, texto, inteiro, decimal, data, hora, opcao,
+  HttpErro, wrap, hojeISO, agoraLocalISO, somaDias, subtrairMesesISO, linhas, texto, inteiro, decimal, data, hora, opcao,
   endereco, enderecoTexto, enderecoExtintor, COLS_END_CLIENTE, doCliente, limpaPrefixo,
   paginacao, resposta, getConfig, CONFIG_PADRAO, atualizaAtrasos, like,
 };
