@@ -496,6 +496,34 @@ test('etapas 2, 3 e 4: RBAC Master/restrito, calendario, notificacoes unificadas
     assert.equal(tabRes.json.linhas[0].motivo, 'P');
     assert.equal(tabRes.json.linhas[1].motivo, 'O');
     assert.equal(tabRes.json.linhas[1].motivo_texto, 'Etiqueta danificada');
+
+    // 7. Normalizacao automatica corrige cadastros com datas incoerentes e registra historico
+    const { normalizarDatasExtintores } = require('./migrate');
+    await db.execute({
+      sql: 'UPDATE extintores SET data_vencimento = ?, proxima_vistoria = ? WHERE id = ?',
+      args: ['2027-12-15', '2027-02-15', extAlerta.json.id],
+    });
+    const corrigidos = await normalizarDatasExtintores();
+    const corr = corrigidos.find((c) => c.id === extAlerta.json.id);
+    assert.ok(corr);
+    assert.equal(corr.antes.proxima_vistoria, '2027-02-15');
+    assert.equal(corr.depois.proxima_vistoria, '2027-11-15');
+
+    const detNorm = await reqJson(`/api/gerente/extintores/${extAlerta.json.id}`, { token: tokenMaster });
+    assert.equal(detNorm.status, 200);
+    assert.equal(detNorm.json.extintor.proxima_vistoria, '2027-11-15');
+    assert.ok(detNorm.json.historico.some((h) => h.acao === 'normalizacao_datas'));
+
+    // 8. Nome da empresa salvo em Configuracoes aparece em /api/eu
+    const cfgEmpresa = await reqJson('/api/gerente/config', {
+      method: 'PUT',
+      token: tokenMaster,
+      body: { empresa_nome: 'Extinsul Extintores Ltda' },
+    });
+    assert.equal(cfgEmpresa.status, 200);
+    const euAtual = await reqJson('/api/eu', { token: tokenMaster });
+    assert.equal(euAtual.status, 200);
+    assert.equal(euAtual.json.empresa_nome, 'Extinsul Extintores Ltda');
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await db.close?.();

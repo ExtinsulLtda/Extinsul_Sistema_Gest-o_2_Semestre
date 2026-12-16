@@ -26,10 +26,14 @@ app.use((req, res, next) => {
 // CORS apenas para o Live Server do VS Code (desenvolvimento)
 const ORIGENS_DEV = ['http://localhost:5500', 'http://127.0.0.1:5500', 'http://localhost:5501', 'http://127.0.0.1:5501'];
 app.use('/api', (req, res, next) => {
-  if (ORIGENS_DEV.includes(req.headers.origin)) {
-    res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  if (req.headers && req.headers.origin) {
+    const origemPermitida = ORIGENS_DEV.includes(req.headers.origin)
+      || (process.env.APP_URL && req.headers.origin === String(process.env.APP_URL).replace(/\/+$/, ''));
+    if (origemPermitida) {
+      res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    }
   }
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
@@ -47,5 +51,16 @@ app.use('/api/gerente', require('../api/gerente'));
 app.use('/api/operador', require('../api/operador'));
 app.use('/api/motorista', require('../api/motorista'));
 app.use('/api', (_req, res) => res.status(404).json({ erro: 'Rota não encontrada.' }));
+
+// Garante que qualquer erro inesperado em /api sempre retorne JSON estruturado (nunca HTML 500)
+app.use('/api', (err, _req, res, _next) => {
+  console.error('[api:erro]', err && err.stack ? err.stack : err);
+  if (res.headersSent) return;
+  const status = Number.isInteger(err && err.status) && err.status >= 400 && err.status < 600 ? err.status : 500;
+  const msg = status < 500 && err && err.message
+    ? err.message
+    : 'Erro interno ao processar a requisição no servidor.';
+  res.status(status).json({ erro: msg });
+});
 
 module.exports = app;

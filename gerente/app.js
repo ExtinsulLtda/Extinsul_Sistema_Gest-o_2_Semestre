@@ -25,6 +25,15 @@
   };
 
   const ICONE_CLIENTE_NOV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+  const ICONE_EXTINTOR_MINI = '<svg viewBox="0 0 28 36" aria-hidden="true">'
+    + '<rect x="11" y="2" width="6" height="3" rx="1" fill="#475569"/>'
+    + '<path d="M14 5v3M14 6.2h4" stroke="#334155" stroke-width="1.8" stroke-linecap="round"/>'
+    + '<path d="M18 6.2l4.5-1.5v4.2L18 7.4z" fill="#1e293b"/>'
+    + '<rect x="8.5" y="8" width="11" height="23" rx="4.5" fill="#dc2626"/>'
+    + '<text x="14" y="18" text-anchor="middle" font-size="4.2" font-weight="700" fill="#ffffff" font-family="Arial,sans-serif">CO2</text>'
+    + '</svg>';
+  const ICONE_ALERTA_MINI = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>';
+  const MSG_VISTORIA_ANTECIPADA = 'Vistoria antecipada em 1 mês em relação ao vencimento';
 
   const MESES_NOMES = [
     'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
@@ -132,45 +141,50 @@
     const b = d.total ? ((d.em_dia + d.em_atraso) / d.total) * 100 : 0;
 
     const blocoNovidades = novidades.length
-      ? `<div class="ger-novidades-lista">
+      ? `<div class="ger-novidades-grid">
           ${novidades.map((n) => {
-            const detalhes = [n.tipo, n.capacidade, n.local, n.situacao_procedimento].filter(Boolean).join(' · ');
+            const detalhes = [n.capacidade, n.local, n.situacao_procedimento].filter(Boolean).join(' · ');
             const ultimaVist = n.data_ultima_vistoria ? fmtData(n.data_ultima_vistoria) : 'Não informada';
             const ultimaTxt = n.empresa_ultima_vistoria ? `${ultimaVist} (${n.empresa_ultima_vistoria})` : ultimaVist;
             const vencTxt = fmtData(n.data_vencimento) || 'Não informado';
-            const proxTxt = fmtData(n.proxima_vistoria_antecipada) || 'Não informada';
+            const proxTxt = fmtData(n.proxima_vistoria_antecipada || n.proxima_vistoria) || 'Não informada';
             const autorTxt = n.criado_por_nome
               ? `${n.criado_por_nome}${n.criado_por_perfil ? ` (${Ex.rotulo('perfil', n.criado_por_perfil)})` : ''}${n.criado_por_codigo ? ` · ${n.criado_por_codigo}` : ''}`
               : 'Sistema';
+            const nomeExt = `${n.codigo}${n.tipo ? ` · ${n.tipo}` : ''}`;
             return `
-              <button type="button" class="ger-nov-card" data-ver-extintor="${Number(n.id)}">
-                <div class="ger-nov-corpo">
-                  <div class="ger-nov-cliente-bloco">
-                    <span class="ger-nov-cliente-ico" aria-hidden="true">${ICONE_CLIENTE_NOV}</span>
-                    <strong class="ger-nov-cliente-nome">${esc(n.cliente)}</strong>
+              <article class="ger-nov-card" role="button" tabindex="0" data-ver-extintor="${Number(n.id)}" aria-label="Abrir prévia de ${esc(n.codigo)} - ${esc(n.cliente)}">
+                <div class="ger-nov-topo">
+                  <div class="ger-nov-info">
+                    <div class="ger-nov-selos">
+                      ${n.eh_novo ? '<span class="ger-nov-novo-selo">Novo</span>' : ''}
+                      <span class="ger-nov-alerta-wrap">
+                        <button type="button" class="ger-nov-alerta-btn" data-nov-alerta aria-expanded="false" aria-label="${esc(MSG_VISTORIA_ANTECIPADA)}" title="${esc(MSG_VISTORIA_ANTECIPADA)}">
+                          ${ICONE_ALERTA_MINI}
+                        </button>
+                        <span class="ger-nov-alerta-tip" role="tooltip">${esc(MSG_VISTORIA_ANTECIPADA)}</span>
+                      </span>
+                    </div>
+                    <strong class="ger-nov-cliente">${esc(n.cliente)}</strong>
+                    <div class="ger-nov-nome">${esc(nomeExt)}</div>
+                    <div class="ger-nov-venc">Vencimento: <strong>${esc(vencTxt)}</strong></div>
                   </div>
-                  <div class="ger-nov-ext-linha">
-                    <span class="ger-nov-ext-cod">${esc(n.codigo)}</span>
-                    ${detalhes ? `<span class="ger-nov-sep" aria-hidden="true">·</span><span class="ger-nov-ext-det">${esc(detalhes)}</span>` : ''}
-                  </div>
-                  <div class="ger-nov-meta">
-                    <span>Cadastrado por: <strong>${esc(autorTxt)}</strong></span>
-                    <span class="ger-nov-sep" aria-hidden="true">·</span>
-                    <span>Cadastro: <strong>${esc(fmtData(n.criado_em) || '—')}</strong></span>
-                    <span class="ger-nov-sep" aria-hidden="true">·</span>
-                    <span>Última vistoria: <strong>${esc(ultimaTxt)}</strong></span>
-                  </div>
-                  <div class="ger-nov-prazos">
-                    <span class="ger-nov-venc-destaque">Data de vencimento: <strong>${esc(vencTxt)}</strong></span>
-                    <span class="ger-nov-prox-vist">Próxima vistoria: <strong>${esc(proxTxt)}</strong></span>
+                  <div class="ger-nov-foto-mini">
+                    ${n.foto
+                      ? `<img src="${esc(n.foto)}" alt="Foto de ${esc(n.codigo)}" referrerpolicy="no-referrer">`
+                      : `<span class="ger-nov-ico-padrao" aria-hidden="true">${ICONE_EXTINTOR_MINI}</span>`}
                   </div>
                 </div>
-                <div class="ger-nov-midia">
-                  ${n.foto
-                    ? `<div class="ger-nov-foto"><img src="${esc(n.foto)}" alt="Foto do extintor ${esc(n.codigo)}" referrerpolicy="no-referrer"></div>`
-                    : `<div class="ger-nov-foto ger-nov-sem-foto"><span class="ger-nov-sem-foto-ico" aria-hidden="true">${ICONE_CLIENTE_NOV}</span><span>Sem foto</span></div>`}
+                <div class="ger-nov-extra" hidden>
+                  <div><span>Próxima vistoria:</span> <strong>${esc(proxTxt)}</strong> (1 mês antes)</div>
+                  <div><span>Última vistoria:</span> <strong>${esc(ultimaTxt)}</strong></div>
+                  ${detalhes ? `<div><span>Detalhes:</span> ${esc(detalhes)}</div>` : ''}
+                  <div><span>Cadastrado por:</span> ${esc(autorTxt)}${n.criado_em ? ` · ${esc(fmtData(n.criado_em))}` : ''}</div>
                 </div>
-              </button>`;
+                <div class="ger-nov-acoes">
+                  <button type="button" class="ger-nov-toggle" data-nov-toggle aria-expanded="false">Exibir mais</button>
+                </div>
+              </article>`;
           }).join('')}
         </div>`
       : '<div class="box ger-novidades-vazio">Nenhuma novidade no momento</div>';
@@ -250,6 +264,37 @@
       </div>`;
 
     cont.addEventListener('click', async (e) => {
+      const btnAlerta = e.target.closest('[data-nov-alerta]');
+      if (btnAlerta) {
+        e.stopPropagation();
+        const wrap = btnAlerta.closest('.ger-nov-alerta-wrap');
+        const ativo = wrap.classList.toggle('aberto');
+        btnAlerta.setAttribute('aria-expanded', String(ativo));
+        cont.querySelectorAll('.ger-nov-alerta-wrap.aberto').forEach((w) => {
+          if (w !== wrap) {
+            w.classList.remove('aberto');
+            const b = w.querySelector('[data-nov-alerta]');
+            if (b) b.setAttribute('aria-expanded', 'false');
+          }
+        });
+        return;
+      }
+
+      const btnToggle = e.target.closest('[data-nov-toggle]');
+      if (btnToggle) {
+        e.stopPropagation();
+        const card = btnToggle.closest('.ger-nov-card');
+        const extra = card && card.querySelector('.ger-nov-extra');
+        if (card && extra) {
+          const abrir = extra.hidden;
+          extra.hidden = !abrir;
+          card.classList.toggle('expandido', abrir);
+          btnToggle.textContent = abrir ? 'Minimizar' : 'Exibir mais';
+          btnToggle.setAttribute('aria-expanded', String(abrir));
+        }
+        return;
+      }
+
       const btnAdd = e.target.closest('[data-acao-inicio="novo-extintor"]');
       if (btnAdd) {
         await Ex.formExtintor({
@@ -266,7 +311,7 @@
       if (cardExt) {
         const idExt = Number(cardExt.dataset.verExtintor);
         if (idExt) {
-          Ex.verExtintor('gerente', idExt, {
+          Ex.verExtintorPrevia('gerente', idExt, {
             onAtualizado: () => Ex.recarregarPagina(),
           });
         }
@@ -274,6 +319,19 @@
       }
       const alvo = e.target.closest('[data-ir]');
       if (alvo) location.hash = '#' + alvo.dataset.ir;
+    });
+
+    cont.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const cardExt = e.target.closest('[data-ver-extintor]');
+      if (!cardExt || e.target.closest('button')) return;
+      e.preventDefault();
+      const idExt = Number(cardExt.dataset.verExtintor);
+      if (idExt) {
+        Ex.verExtintorPrevia('gerente', idExt, {
+          onAtualizado: () => Ex.recarregarPagina(),
+        });
+      }
     });
   }
 
@@ -322,17 +380,22 @@
 
       const box = document.createElement('div');
       box.innerHTML = `
-        <h4>Extintores com vencimento em ${esc(fmtData(iso))} (${extDia.length})</h4>
+        <h4>Extintores com vencimento ou vistoria antecipada em ${esc(fmtData(iso))} (${extDia.length})</h4>
         ${extDia.length
           ? `<div class="cal-dia-lista">${extDia.map((e) => `
               <div class="cal-dia-item">
                 <div>
                   <strong>${esc(e.codigo)}</strong> · ${esc(e.cliente)}
-                  <div class="mudo" style="font-size:11px">${esc(e.tipo)}${e.local ? ' · ' + esc(e.local) : ''} · ${Ex.estadoEnvioBadge(e)}</div>
+                  <div class="mudo" style="font-size:11px">
+                    ${esc(e.tipo)}${e.local ? ' · ' + esc(e.local) : ''}
+                    · Venc.: <strong>${esc(fmtData(e.data_vencimento) || '—')}</strong>
+                    · Próx. vistoria: <strong title="${esc(MSG_VISTORIA_ANTECIPADA)}">${esc(fmtData(e.proxima_vistoria) || '—')}</strong> (1 mês antes)
+                    · ${Ex.estadoEnvioBadge(e)}
+                  </div>
                 </div>
                 <button type="button" class="btn btn-sm" data-cal-ver="${e.id}">Ver detalhes</button>
               </div>`).join('')}</div>`
-          : '<div class="vazio">Nenhum extintor vence neste dia.</div>'}
+          : '<div class="vazio">Nenhum extintor previsto para este dia.</div>'}
         <h4>Anotações do gerente (${anotDia.length})</h4>
         <div id="cal-anot-lista">
           ${anotDia.length
@@ -478,9 +541,9 @@
 
       const listaLateral = (lista, vazioTxt) => (lista && lista.length
         ? `<div class="cal-aviso-lista">${lista.map((x) => `
-            <button type="button" class="cal-aviso-item" data-cal-ver="${x.id}">
+            <button type="button" class="cal-aviso-item" data-cal-ver="${x.id}" title="${esc(MSG_VISTORIA_ANTECIPADA)}">
               <div><strong>${esc(x.codigo)}</strong> · ${esc(x.cliente)}</div>
-              <span class="mudo" style="font-size:11px">Vence em ${esc(fmtData(x.data_vencimento || x.proxima_vistoria))}</span>
+              <span class="mudo" style="font-size:11px">Venc.: ${esc(fmtData(x.data_vencimento || x.proxima_vistoria))}${x.proxima_vistoria ? ` · Próx. (-1m): ${esc(fmtData(x.proxima_vistoria))}` : ''}</span>
             </button>`).join('')}</div>`
         : `<div class="mudo" style="font-size:12px;padding:6px 0">${esc(vazioTxt)}</div>`);
 
@@ -908,18 +971,14 @@
 
     const podeEnviar = Ex.temPermissao('enviar_motorista');
     const hoje = Ex.hoje();
-    const mesesDisponiveis = Array.from({ length: 12 }, (_, idx) => Ex.adicionarMesesISO(hoje.slice(0, 7) + '-01', idx).slice(0, 7));
+    const anoBase = Number(hoje.slice(0, 4));
+    const anosDisponiveis = Array.from({ length: 8 }, (_, idx) => anoBase - 2 + idx);
+    let anoFiltro = anoBase;
     const mesesSelecionados = new Set();
     const linhasSelecionadas = new Set();
 
-    const fmtMesCurto = (ym) => {
-      const m = /^(\d{4})-(\d{2})$/.exec(ym || '');
-      if (!m) return ym;
-      return `${MESES_NOMES[Number(m[2]) - 1].slice(0, 3)}/${m[1]}`;
-    };
-
     cont.innerHTML = `
-      <div class="titulo"><div><h2>Relatórios</h2><p class="sub">Filtre por um mês, vários meses ou todos, inclua vencidos, imprima em A4, exporte ou envie para o motorista.</p></div></div>
+      <div class="titulo"><div><h2>Relatórios</h2><p class="sub">Escolha o ano, toque nos meses desejados, inclua vencidos, imprima em A4, exporte ou envie para o motorista.</p></div></div>
       <div class="box">
         <div class="toolbar">
           <select id="rel-tipo">${RELATORIOS.map((r) => `<option value="${r.v}">${esc(r.t)}</option>`).join('')}</select>
@@ -939,14 +998,18 @@
         </div>
         <div class="ger-rel-meses" id="rel-meses-box">
           <div class="ger-rel-meses-topo">
-            <strong>Filtrar por meses (opcional — nenhum marcado = todos):</strong>
+            <strong>Filtrar por ano e meses (nenhum marcado = todos):</strong>
             <div class="acoes-linha">
-              <input type="month" id="rel-mes-extra" aria-label="Adicionar outro mês e ano">
-              <button type="button" class="btn btn-sm" id="rel-mes-add">+ Adicionar mês</button>
+              <label for="rel-ano" class="mudo" style="font-size:12px">Ano:</label>
+              <select id="rel-ano" aria-label="Selecionar ano">
+                ${anosDisponiveis.map((a) => `<option value="${a}"${a === anoFiltro ? ' selected' : ''}>${a}</option>`).join('')}
+              </select>
               <button type="button" class="btn btn-sm" id="rel-mes-todos">Todos os meses</button>
+              <button type="button" class="btn btn-sm" id="rel-mes-limpar">Limpar</button>
             </div>
           </div>
-          <div class="ger-rel-chips" id="rel-meses-chips"></div>
+          <div class="ger-rel-ano-mes-grid" id="rel-meses-chips"></div>
+          <div class="mudo" id="rel-meses-resumo" style="font-size:11.5px;margin-top:6px"></div>
         </div>
       </div>
       <div class="box" id="rel-saida"><div class="aviso-vazio">Escolha as opções e clique em <strong>Gerar</strong>.</div></div>`;
@@ -957,11 +1020,21 @@
 
     function pintarChipsMeses() {
       const box = $('rel-meses-chips');
-      const todos = [...new Set([...mesesDisponiveis, ...mesesSelecionados])].sort();
-      box.innerHTML = todos.map((ym) => `
-        <button type="button" class="ger-mes-chip${mesesSelecionados.has(ym) ? ' ativo' : ''}" data-mes-chip="${esc(ym)}">
-          ${esc(fmtMesCurto(ym))}
-        </button>`).join('');
+      const resumo = $('rel-meses-resumo');
+      box.innerHTML = MESES_NOMES.map((nome, idx) => {
+        const ym = `${anoFiltro}-${String(idx + 1).padStart(2, '0')}`;
+        const ativo = mesesSelecionados.has(ym);
+        return `
+          <button type="button" class="ger-mes-chip${ativo ? ' ativo' : ''}" data-mes-chip="${esc(ym)}" aria-pressed="${ativo}">
+            ${esc(nome.slice(0, 3))}
+          </button>`;
+      }).join('');
+      if (resumo) {
+        const lista = [...mesesSelecionados].sort();
+        resumo.textContent = lista.length
+          ? `${lista.length} mês(es) selecionado(s): ${lista.map((ym) => `${MESES_NOMES[Number(ym.slice(5, 7)) - 1].slice(0, 3)}/${ym.slice(0, 4)}`).join(', ')}`
+          : 'Nenhum mês selecionado (exibindo pelo período/todos).';
+      }
     }
     pintarChipsMeses();
 
@@ -977,6 +1050,10 @@
     $('rel-tipo').addEventListener('change', ajustaCampos);
     ajustaCampos();
 
+    $('rel-ano').addEventListener('change', (e) => {
+      anoFiltro = Number(e.target.value) || anoBase;
+      pintarChipsMeses();
+    });
     $('rel-meses-chips').addEventListener('click', (e) => {
       const b = e.target.closest('[data-mes-chip]');
       if (!b) return;
@@ -985,13 +1062,13 @@
       else mesesSelecionados.add(ym);
       pintarChipsMeses();
     });
-    $('rel-mes-add').addEventListener('click', () => {
-      const val = $('rel-mes-extra').value;
-      if (!/^\d{4}-\d{2}$/.test(val)) return;
-      mesesSelecionados.add(val);
+    $('rel-mes-todos').addEventListener('click', () => {
+      for (let m = 1; m <= 12; m += 1) {
+        mesesSelecionados.add(`${anoFiltro}-${String(m).padStart(2, '0')}`);
+      }
       pintarChipsMeses();
     });
-    $('rel-mes-todos').addEventListener('click', () => {
+    $('rel-mes-limpar').addEventListener('click', () => {
       mesesSelecionados.clear();
       pintarChipsMeses();
     });
@@ -1480,7 +1557,12 @@
       });
     }
 
-    envio(cont.querySelector('#f-cfg'), (v) => api('/config', { method: 'PUT', body: v }), 'Configurações salvas.');
+    envio(cont.querySelector('#f-cfg'), async (v) => {
+      await api('/config', { method: 'PUT', body: v });
+      if (v.empresa_nome && Ex.atualizarNomeEmpresa) {
+        Ex.atualizarNomeEmpresa(v.empresa_nome);
+      }
+    }, 'Configurações salvas.');
     envio(cont.querySelector('#f-pin'), async (v) => {
       if (v.novo !== v.confirma) throw new Error('A confirmação não confere com o novo PIN.');
       await Ex.api('/eu/pin', { method: 'PUT', body: { atual: v.atual, novo: v.novo } });

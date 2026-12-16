@@ -70,10 +70,13 @@ r.get('/dashboard', wrap(async (req, res) => {
                      ) AS data_ultima_vistoria,
                      COALESCE(e.data_vencimento, e.proxima_vistoria) AS data_vencimento,
                      e.proxima_vistoria,
+                     e.verificado_envio, e.enviado_motorista_id, um.nome AS enviado_motorista_nome,
+                     e.cep, e.endereco, e.numero, e.complemento, e.bairro, e.cidade, e.uf, ${U.COLS_END_CLIENTE},
                      (SELECT f.imagem FROM fotos f WHERE f.extintor_id = e.id ORDER BY f.id DESC LIMIT 1) AS foto
               FROM extintores e
               JOIN clientes c ON c.id = e.cliente_id
               LEFT JOIN usuarios u ON u.id = e.criado_por_id
+              LEFT JOIN usuarios um ON um.id = e.enviado_motorista_id
               LEFT JOIN extintores_novidades n ON n.extintor_id = e.id
               WHERE e.criado_em IS NOT NULL OR e.criado_por_id IS NOT NULL OR n.id IS NOT NULL
               ORDER BY COALESCE(e.criado_em, '') DESC, e.id DESC
@@ -84,15 +87,24 @@ r.get('/dashboard', wrap(async (req, res) => {
     tot.rows.forEach((x) => { cont[x.status] = Number(x.n); });
     proxVistorias = Number(prox.rows[0].n);
     vencimentos = linhas(venc);
+    const limiteNovo = somaDias(-7, hoje);
+    const limiteAlerta = somaDias(dias, hoje);
     novidades = linhas(nov).map((item) => {
-      const vencimento = item.data_vencimento || item.proxima_vistoria || null;
-      const proxAnt = item.proxima_vistoria && item.proxima_vistoria !== vencimento
-        ? item.proxima_vistoria
-        : (vencimento ? U.subtrairMesesISO(vencimento, 1) : null);
+      const comEnd = U.enderecoExtintor({ ...item });
+      const vencimento = comEnd.data_vencimento || comEnd.proxima_vistoria || null;
+      const proxAnt = vencimento ? U.subtrairMesesISO(vencimento, 1) : (comEnd.proxima_vistoria || null);
+      const criadoData = comEnd.criado_em ? String(comEnd.criado_em).slice(0, 10) : '';
+      const ehNovo = Boolean(criadoData && criadoData >= limiteNovo);
       return {
-        ...item,
+        ...comEnd,
         data_vencimento: vencimento,
+        proxima_vistoria: proxAnt,
         proxima_vistoria_antecipada: proxAnt,
+        eh_novo: ehNovo,
+        verificado_envio: Number(comEnd.verificado_envio || 0) === 1,
+        enviado_motorista_id: comEnd.enviado_motorista_id ? Number(comEnd.enviado_motorista_id) : null,
+        envio_estado: estadoEnvio(comEnd),
+        situacao_prazo: S.calcularSituacaoPrazo(comEnd.status, vencimento || proxAnt, hoje, limiteAlerta),
       };
     });
   }
@@ -136,22 +148,27 @@ r.get('/notificacoes', wrap(async (req, res) => {
               WHERE e.status != 'inativo'
                 AND (
                   substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) IN (?, ?)
-                  OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) = ?
+                  OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) IN (?, ?)
                 )
               ORDER BY COALESCE(e.data_vencimento, e.proxima_vistoria) ASC, e.codigo ASC
               LIMIT 60`,
-        args: [mesAtual, proxMes, mesAtual],
+        args: [mesAtual, proxMes, mesAtual, proxMes],
       }),
     ]);
     const ultimoVisto = vistoRs.rows[0]?.ultimo_visto_em ? String(vistoRs.rows[0].ultimo_visto_em) : '';
     const vistoNesteMes = ultimoVisto && ultimoVisto.slice(0, 7) >= mesAtual;
     const itens = linhas(rs).map((x) => {
       const dataVenc = x.data_vencimento || x.proxima_vistoria || '';
+      const proxAnt = dataVenc ? U.subtrairMesesISO(dataVenc, 1) : (x.proxima_vistoria || '');
       const mesVenc = String(dataVenc).slice(0, 7);
-      const categoria = mesVenc <= mesAtual ? 'este_mes' : 'proximo_mes';
+      const mesProx = String(proxAnt || '').slice(0, 7);
+      const categoria = (mesVenc <= mesAtual || (mesProx && mesProx <= mesAtual)) ? 'este_mes' : 'proximo_mes';
       const naoLido = !vistoNesteMes || (x.criado_em && String(x.criado_em) > ultimoVisto);
       return {
         ...x,
+        data_vencimento: dataVenc,
+        proxima_vistoria: proxAnt,
+        proxima_vistoria_antecipada: proxAnt,
         categoria,
         nao_lido: Boolean(naoLido),
       };
@@ -241,9 +258,12 @@ r.get('/calendario', exigePermissao('mod_extintores', 'Você não possui permiss
             JOIN clientes c ON c.id = e.cliente_id
             LEFT JOIN usuarios um ON um.id = e.enviado_motorista_id
             WHERE e.status != 'inativo'
-              AND substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) = ?
+              AND (
+                substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) = ?
+                OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) = ?
+              )
             ORDER BY COALESCE(e.data_vencimento, e.proxima_vistoria) ASC, e.codigo ASC`,
-      args: [ym],
+      args: [ym, ym],
     }),
     db.execute({
       sql: `SELECT id, data, titulo, texto, texto AS anotacao, criado_por_nome, criado_em, atualizado_em
@@ -258,9 +278,12 @@ r.get('/calendario', exigePermissao('mod_extintores', 'Você não possui permiss
                    e.proxima_vistoria
             FROM extintores e JOIN clientes c ON c.id = e.cliente_id
             WHERE e.status != 'inativo'
-              AND substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) = ?
+              AND (
+                substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) = ?
+                OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) = ?
+              )
             ORDER BY COALESCE(e.data_vencimento, e.proxima_vistoria) ASC, e.codigo ASC`,
-      args: [esteMes],
+      args: [esteMes, esteMes],
     }),
     db.execute({
       sql: `SELECT e.id, e.codigo, e.tipo, e.status, c.nome AS cliente,
@@ -268,11 +291,31 @@ r.get('/calendario', exigePermissao('mod_extintores', 'Você não possui permiss
                    e.proxima_vistoria
             FROM extintores e JOIN clientes c ON c.id = e.cliente_id
             WHERE e.status != 'inativo'
-              AND substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) = ?
+              AND (
+                substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) = ?
+                OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) = ?
+              )
             ORDER BY COALESCE(e.data_vencimento, e.proxima_vistoria) ASC, e.codigo ASC`,
-      args: [proxMes],
+      args: [proxMes, proxMes],
     }),
   ]);
+
+  const mapCalExt = (x) => {
+    const venc = x.data_vencimento || x.proxima_vistoria || null;
+    const proxAnt = venc ? U.subtrairMesesISO(venc, 1) : (x.proxima_vistoria || null);
+    const bateVenc = String(venc || '').slice(0, 7) === ym;
+    const bateVist = String(proxAnt || '').slice(0, 7) === ym;
+    return {
+      ...x,
+      data_vencimento: venc,
+      proxima_vistoria: proxAnt,
+      proxima_vistoria_antecipada: proxAnt,
+      tem_vencimento_no_mes: bateVenc,
+      tem_vistoria_no_mes: bateVist,
+      verificado_envio: Number(x.verificado_envio || 0) === 1,
+      envio_estado: estadoEnvio(x),
+    };
+  };
 
   res.json({
     ano,
@@ -281,14 +324,16 @@ r.get('/calendario', exigePermissao('mod_extintores', 'Você não possui permiss
     hoje,
     este_mes_iso: esteMes,
     proximo_mes_iso: proxMes,
-    extintores: linhas(extRs).map((x) => ({
-      ...x,
-      verificado_envio: Number(x.verificado_envio || 0) === 1,
-      envio_estado: estadoEnvio(x),
-    })),
+    extintores: linhas(extRs).map(mapCalExt),
     anotacoes: linhas(anotRs),
-    este_mes: linhas(esteRs),
-    proximo_mes: linhas(proxRs),
+    este_mes: linhas(esteRs).map((x) => {
+      const venc = x.data_vencimento || x.proxima_vistoria || null;
+      return { ...x, data_vencimento: venc, proxima_vistoria: venc ? U.subtrairMesesISO(venc, 1) : x.proxima_vistoria };
+    }),
+    proximo_mes: linhas(proxRs).map((x) => {
+      const venc = x.data_vencimento || x.proxima_vistoria || null;
+      return { ...x, data_vencimento: venc, proxima_vistoria: venc ? U.subtrairMesesISO(venc, 1) : x.proxima_vistoria };
+    }),
   });
 }));
 
@@ -344,7 +389,7 @@ async function validaExtintor(b, atual = null) {
 
   const data_vencimento = data_vencimentoInformada
     || (data_ultima_vistoria ? U.adicionarMesesISO(data_ultima_vistoria, 12) : proximaInformada);
-  const proxima_vistoria = proximaInformada || (data_vencimento ? U.subtrairMesesISO(data_vencimento, 1) : null);
+  const proxima_vistoria = data_vencimento ? U.subtrairMesesISO(data_vencimento, 1) : null;
   const situacao_procedimento = b.situacao_procedimento !== undefined
     ? opcao(b.situacao_procedimento, S.PROCEDIMENTOS_EXT, { nome: 'Situação do serviço ou procedimento', obrig: false, padrao: null })
     : (atual ? atual.situacao_procedimento : null);
@@ -528,7 +573,6 @@ r.delete('/extintores/:id', exigePermissao('excluir_registros', 'Você não poss
     { sql: 'DELETE FROM extintores_novidades WHERE extintor_id = ?', args: [id] },
     { sql: 'DELETE FROM extintores_historico WHERE extintor_id = ?', args: [id] },
     { sql: 'DELETE FROM extintores_envios_motorista WHERE extintor_id = ?', args: [id] },
-    { sql: 'DELETE FROM extintores_alertas_vistos WHERE extintor_id = ?', args: [id] },
     { sql: 'DELETE FROM extintores WHERE id = ?', args: [id] },
   ], 'write');
   res.json({ ok: true });
@@ -576,7 +620,6 @@ r.delete('/clientes/:id', exigePermissao('excluir_registros', 'Você não possui
     { sql: `DELETE FROM extintores_novidades WHERE extintor_id IN ${EXT}`, args: [id] },
     { sql: `DELETE FROM extintores_historico WHERE extintor_id IN ${EXT}`, args: [id] },
     { sql: `DELETE FROM extintores_envios_motorista WHERE extintor_id IN ${EXT}`, args: [id] },
-    { sql: `DELETE FROM extintores_alertas_vistos WHERE extintor_id IN ${EXT}`, args: [id] },
     { sql: `DELETE FROM comprovantes WHERE os_id IN ${OSS}`, args: [id] },
     { sql: 'DELETE FROM ordens_servico WHERE cliente_id = ?', args: [id] },
     { sql: 'DELETE FROM extintores WHERE cliente_id = ?', args: [id] },
@@ -692,11 +735,13 @@ r.get('/relatorios/:tipo', exigePermissao('ver_exportar_relatorios', 'Você não
     const args = []; const onde = [];
     if (req.query.status) { onde.push('e.status = ?'); args.push(req.query.status); }
     if (listaMeses.length && incluirVencidos) {
-      onde.push(`(substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) IN (${listaMeses.map(() => '?').join(',')}) OR (e.status != 'inativo' AND (e.status = 'em_atraso' OR COALESCE(e.data_vencimento, e.proxima_vistoria) < ?)))`);
-      args.push(...listaMeses, hoje);
+      const ph = listaMeses.map(() => '?').join(',');
+      onde.push(`(substr(COALESCE(e.data_vencimento, ''), 1, 7) IN (${ph}) OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) IN (${ph}) OR (e.status != 'inativo' AND (e.status = 'em_atraso' OR COALESCE(e.data_vencimento, e.proxima_vistoria) < ?)))`);
+      args.push(...listaMeses, ...listaMeses, hoje);
     } else if (listaMeses.length) {
-      onde.push(`substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) IN (${listaMeses.map(() => '?').join(',')})`);
-      args.push(...listaMeses);
+      const ph = listaMeses.map(() => '?').join(',');
+      onde.push(`(substr(COALESCE(e.data_vencimento, ''), 1, 7) IN (${ph}) OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) IN (${ph}))`);
+      args.push(...listaMeses, ...listaMeses);
     } else if (incluirVencidos && !req.query.status) {
       onde.push("e.status != 'inativo'");
     }
@@ -714,8 +759,12 @@ r.get('/relatorios/:tipo', exigePermissao('ver_exportar_relatorios', 'Você não
       args,
     })).map((e) => {
       const comEnd = U.enderecoExtintor(e);
+      const venc = comEnd.data_vencimento || comEnd.proxima_vistoria || null;
+      const proxAnt = venc ? U.subtrairMesesISO(venc, 1) : (comEnd.proxima_vistoria || null);
       return {
         ...comEnd,
+        data_vencimento: venc,
+        proxima_vistoria: proxAnt,
         verificado_envio: Number(comEnd.verificado_envio || 0) === 1,
         enviado_motorista_id: comEnd.enviado_motorista_id ? Number(comEnd.enviado_motorista_id) : null,
         envio_estado: estadoEnvio(comEnd),
@@ -777,23 +826,25 @@ r.get('/relatorios/:tipo', exigePermissao('ver_exportar_relatorios', 'Você não
     const onde = ["e.status != 'inativo'"];
     let titulo = '';
     if (listaMeses.length && incluirVencidos) {
-      onde.push(`(substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) IN (${listaMeses.map(() => '?').join(',')}) OR e.status = 'em_atraso' OR COALESCE(e.data_vencimento, e.proxima_vistoria) < ?)`);
-      args.push(...listaMeses, hoje);
+      const ph = listaMeses.map(() => '?').join(',');
+      onde.push(`(substr(COALESCE(e.data_vencimento, ''), 1, 7) IN (${ph}) OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) IN (${ph}) OR e.status = 'em_atraso' OR COALESCE(e.data_vencimento, e.proxima_vistoria) < ?)`);
+      args.push(...listaMeses, ...listaMeses, hoje);
       titulo = `Vencimentos (${listaMeses.join(', ')} + vencidos)`;
     } else if (listaMeses.length) {
-      onde.push(`substr(COALESCE(e.data_vencimento, e.proxima_vistoria, ''), 1, 7) IN (${listaMeses.map(() => '?').join(',')})`);
-      args.push(...listaMeses);
+      const ph = listaMeses.map(() => '?').join(',');
+      onde.push(`(substr(COALESCE(e.data_vencimento, ''), 1, 7) IN (${ph}) OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) IN (${ph}))`);
+      args.push(...listaMeses, ...listaMeses);
       titulo = `Vencimentos (${listaMeses.join(', ')})`;
     } else {
       const ini = req.query.de ? de : hoje;
       const fim = req.query.ate ? ate : somaDias(30);
       if (incluirVencidos) {
-        onde.push('(COALESCE(e.data_vencimento, e.proxima_vistoria) <= ? OR e.status = \'em_atraso\')');
+        onde.push("(COALESCE(e.data_vencimento, e.proxima_vistoria) <= ? OR e.status = 'em_atraso')");
         args.push(fim);
         titulo = `Vencimentos até ${fd(fim)} (com vencidos)`;
       } else {
-        onde.push('COALESCE(e.data_vencimento, e.proxima_vistoria) BETWEEN ? AND ?');
-        args.push(ini, fim);
+        onde.push('((COALESCE(e.data_vencimento, e.proxima_vistoria) BETWEEN ? AND ?) OR (e.proxima_vistoria BETWEEN ? AND ?))');
+        args.push(ini, fim, ini, fim);
         titulo = `Vencimentos de ${fd(ini)} a ${fd(fim)}`;
       }
     }
@@ -810,8 +861,12 @@ r.get('/relatorios/:tipo', exigePermissao('ver_exportar_relatorios', 'Você não
       args,
     })).map((e) => {
       const comEnd = U.enderecoExtintor(e);
+      const venc = comEnd.data_vencimento || comEnd.proxima_vistoria || null;
+      const proxAnt = venc ? U.subtrairMesesISO(venc, 1) : (comEnd.proxima_vistoria || null);
       return {
         ...comEnd,
+        data_vencimento: venc,
+        proxima_vistoria: proxAnt,
         verificado_envio: Number(comEnd.verificado_envio || 0) === 1,
         enviado_motorista_id: comEnd.enviado_motorista_id ? Number(comEnd.enviado_motorista_id) : null,
         envio_estado: estadoEnvio(comEnd),

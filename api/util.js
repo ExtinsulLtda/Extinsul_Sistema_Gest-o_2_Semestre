@@ -208,10 +208,63 @@ function enderecoExtintor(r) {
 
 const like = (s) => `%${String(s).trim()}%`;
 
+/* ---------- acessibilidade compartilhada (todos os perfis) ---------- */
+const FONTES_ACESS = [100, 110, 120, 130, 140, 150];
+const ESCALAS_ACESS = [90, 100, 110, 120];
+
+function lerBoolAcess(v, nome) {
+  if (v === undefined || v === null || v === '') return 0;
+  if (v === true || v === 1 || v === '1' || v === 'true') return 1;
+  if (v === false || v === 0 || v === '0' || v === 'false') return 0;
+  throw new HttpErro(400, `${nome} inválido.`);
+}
+
+function validaAcessibilidade(b) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) {
+    throw new HttpErro(400, 'Dados de acessibilidade inválidos.');
+  }
+  const fonteRaw = b.tamanho_fonte === undefined || b.tamanho_fonte === null || b.tamanho_fonte === '' ? 100 : Number(b.tamanho_fonte);
+  if (!Number.isInteger(fonteRaw) || !FONTES_ACESS.includes(fonteRaw)) {
+    throw new HttpErro(400, 'Tamanho da fonte inválido (use 100, 110, 120, 130, 140 ou 150).');
+  }
+  const escalaRaw = b.escala === undefined || b.escala === null || b.escala === '' ? 100 : Number(b.escala);
+  if (!Number.isInteger(escalaRaw) || !ESCALAS_ACESS.includes(escalaRaw)) {
+    throw new HttpErro(400, 'Escala da interface inválida (use 90, 100, 110 ou 120).');
+  }
+  return {
+    tamanho_fonte: fonteRaw,
+    escala: escalaRaw,
+    leitor_tela: lerBoolAcess(b.leitor_tela, 'Modo leitor de tela'),
+    alto_contraste: lerBoolAcess(b.alto_contraste, 'Modo alto contraste'),
+  };
+}
+
+function formatarAcessibilidade(row, usuarioId) {
+  if (!row) {
+    return {
+      usuario_id: usuarioId,
+      tamanho_fonte: 100,
+      escala: 100,
+      leitor_tela: false,
+      alto_contraste: false,
+      atualizado_em: null,
+    };
+  }
+  return {
+    usuario_id: Number(row.usuario_id || usuarioId),
+    tamanho_fonte: Number(row.tamanho_fonte || 100),
+    escala: Number(row.escala || 100),
+    leitor_tela: Boolean(Number(row.leitor_tela)),
+    alto_contraste: Boolean(Number(row.alto_contraste)),
+    atualizado_em: row.atualizado_em || null,
+  };
+}
+
 module.exports = {
   HttpErro, wrap, hojeISO, agoraLocalISO, somaDias, subtrairMesesISO, adicionarMesesISO,
   PERMISSOES_CHAVES, todasPermissoes, normalizarPermissoes,
   linhas, texto, inteiro, decimal, data, hora, opcao,
   endereco, enderecoTexto, enderecoExtintor, COLS_END_CLIENTE, doCliente, limpaPrefixo,
   paginacao, resposta, getConfig, CONFIG_PADRAO, atualizaAtrasos, like,
+  validaAcessibilidade, formatarAcessibilidade,
 };

@@ -190,8 +190,10 @@
         iniciarContagem(s.restante_seg);
         return true;
       }
-      pararContagem();
-      aplicarEstadoBloqueio(false);
+      if (estaBloqueado()) {
+        pararContagem();
+        aplicarEstadoBloqueio(false);
+      }
       return false;
     } catch {
       return false;
@@ -290,6 +292,19 @@
         { token: d.token, id: d.usuario.id, nome: d.usuario.nome, perfil: d.usuario.perfil },
         rememberBox.checked,
       );
+      if (d.empresa_nome && Ex.atualizarNomeEmpresa) {
+        Ex.atualizarNomeEmpresa(d.empresa_nome);
+      }
+      if (d.acessibilidade) {
+        try {
+          const jsonPref = JSON.stringify(d.acessibilidade);
+          localStorage.setItem('extinsul_acess_global', jsonPref);
+          localStorage.setItem('extinsul_acess_user_' + d.usuario.id, jsonPref);
+          if (window.ExAcessibilidade && window.ExAcessibilidade.aplicar) {
+            window.ExAcessibilidade.aplicar(d.acessibilidade);
+          }
+        } catch { /* ignora */ }
+      }
       atualizarIndicador({ finalizado: true });
       definirStatus(`Autenticação concluída. Bem-vindo, ${d.usuario.nome.split(' ')[0]}!`, 'ok');
       redirecionando = true;

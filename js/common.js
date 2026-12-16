@@ -28,6 +28,36 @@
   Ex.irPainel = (perfil) => { location.href = RAIZ + perfil + '/index.html'; };
   Ex.sair = () => { Ex.limparSessao(); Ex.irLogin(); };
 
+  /* ---------- marca / nome da empresa ---------- */
+  const CHAVE_EMPRESA = 'extinsul_empresa_nome';
+  const EMPRESA_PADRAO = 'Extinsul Extintores Ltda';
+  const ICONE_CO2_MARCA = '<svg class="logo-co2" viewBox="0 0 28 36" aria-hidden="true">'
+    + '<rect x="11" y="2" width="6" height="3.2" rx="1" fill="#e2e8f0"/>'
+    + '<path d="M14 5.2v3.3M14 6.5h4.2" stroke="#f8fafc" stroke-width="2" stroke-linecap="round"/>'
+    + '<path d="M18.2 6.5l4.8-1.6v4.6l-4.8-1.6z" fill="#1e293b" stroke="#f8fafc" stroke-width="1"/>'
+    + '<rect x="8.5" y="8.5" width="11" height="23.5" rx="4.5" fill="#dc2626" stroke="#ffffff" stroke-width="1.4"/>'
+    + '<rect x="10.5" y="13.5" width="7" height="5" rx="1" fill="rgba(255,255,255,0.22)"/>'
+    + '<text x="14" y="17.5" text-anchor="middle" font-size="4.4" font-weight="700" fill="#ffffff" font-family="Arial,sans-serif">CO2</text>'
+    + '</svg>';
+
+  Ex.obterNomeEmpresa = () => {
+    try {
+      const salvo = String(localStorage.getItem(CHAVE_EMPRESA) || '').trim();
+      return salvo || EMPRESA_PADRAO;
+    } catch {
+      return EMPRESA_PADRAO;
+    }
+  };
+
+  Ex.atualizarNomeEmpresa = (nome) => {
+    const final = String(nome || '').trim() || EMPRESA_PADRAO;
+    try { localStorage.setItem(CHAVE_EMPRESA, final); } catch { /* ignora */ }
+    document.querySelectorAll('.menu .logo').forEach((el) => {
+      el.innerHTML = `${ICONE_CO2_MARCA}<strong class="logo-empresa">${String(final).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</strong>`;
+    });
+    return final;
+  };
+
   /* ---------- API ---------- */
   Ex.api = async (caminho, { method = 'GET', body, params, ignorarExpiracao = false } = {}) => {
     let url = API_BASE + '/api' + caminho;
@@ -37,26 +67,50 @@
       const s = q.toString();
       if (s) url += (url.includes('?') ? '&' : '?') + s;
     }
-    const sessao = Ex.sessao();
-    let r;
-    try {
-      r = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json', ...(sessao ? { Authorization: 'Bearer ' + sessao.token } : {}) },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
-      });
-    } catch {
-      throw new Error('Sem conexão com o servidor.');
+    const metodo = String(method || 'GET').toUpperCase();
+    const maxTentativas = metodo === 'GET' ? 2 : 1;
+    let r = null;
+
+    for (let tent = 1; tent <= maxTentativas; tent += 1) {
+      const sessao = Ex.sessao();
+      try {
+        r = await fetch(url, {
+          method: metodo,
+          headers: { 'Content-Type': 'application/json', ...(sessao ? { Authorization: 'Bearer ' + sessao.token } : {}) },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        });
+      } catch {
+        if (tent < maxTentativas) {
+          await new Promise((ok) => setTimeout(ok, 300));
+          continue;
+        }
+        throw new Error('Sem conexão com o servidor. Verifique sua internet e tente novamente.');
+      }
+      if ((r.status === 502 || r.status === 503 || r.status === 504) && tent < maxTentativas) {
+        await new Promise((ok) => setTimeout(ok, 300));
+        continue;
+      }
+      break;
     }
-    const d = await r.json().catch(() => ({}));
-    if (r.status === 401 && sessao && !ignorarExpiracao && caminho !== '/login' && !caminho.startsWith('/login/')) {
+
+    const texto = await r.text().catch(() => '');
+    let d = {};
+    if (texto) {
+      try { d = JSON.parse(texto); } catch { d = {}; }
+    }
+
+    const sessaoAtual = Ex.sessao();
+    if (r.status === 401 && sessaoAtual && !ignorarExpiracao && caminho !== '/login' && !caminho.startsWith('/login/')) {
       Ex.limparSessao(); Ex.irLogin('expirou');
       const err = new Error(d.erro || 'Sessão expirada.');
       err.status = r.status; err.dados = d;
       throw err;
     }
     if (!r.ok) {
-      const err = new Error(d.erro || 'Erro na requisição.');
+      const msgPadrao = r.status >= 500
+        ? `Erro interno no servidor (HTTP ${r.status}).`
+        : `Falha na requisição (HTTP ${r.status}).`;
+      const err = new Error(d.erro || msgPadrao);
       err.status = r.status; err.dados = d;
       throw err;
     }
@@ -732,8 +786,12 @@
         const elStatus = form.elements.status;
         const boxPrazo = form.querySelector('#op-prazo-resumo-form');
 
-        let vencManual = editar && Boolean(valoresIniciais.data_vencimento);
-        let proxManual = editar && Boolean(valoresIniciais.proxima_vistoria);
+        function sincronizarProximaAutomatica() {
+          const venc = elVenc ? elVenc.value.trim() : '';
+          if (elProx) {
+            elProx.value = venc ? Ex.subtrairMesesISO(venc, 1) : '';
+          }
+        }
 
         function atualizarPrazoCalculado({ sincronizarSelect = false } = {}) {
           const venc = elVenc ? elVenc.value.trim() : '';
@@ -752,25 +810,25 @@
           if (elStatus && elStatus.value === 'inativo') {
             badgeHtml = '<span class="op-ind op-ind-cinza">Inativo</span>';
             desc = refPrazo
-              ? `Equipamento inativo. As datas registradas permanecem preservadas.`
+              ? 'Equipamento inativo. As datas registradas permanecem preservadas.'
               : 'Equipamento marcado como inativo.';
           } else if (refPrazo) {
             if (refPrazo < hoje) {
               badgeHtml = '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Vencido · Em atraso</span>';
-              desc = `Vencimento em ${Ex.fmtData(refPrazo)}. Calculado automaticamente pela data registrada.`;
+              desc = `Vencimento em ${Ex.fmtData(refPrazo)}.${proxima ? ` Vistoria antecipada em 1 mês: ${Ex.fmtData(proxima)}.` : ''}`;
             } else if (refPrazo <= limite) {
               badgeHtml = '<span class="op-ind op-ind-amarelo"><span class="op-ind-ponto" aria-hidden="true"></span>Próximo do vencimento</span>';
-              desc = `Vence em ${Ex.fmtData(refPrazo)} (alerta de ${dias} dias). Calculado automaticamente pela data.`;
+              desc = `Vence em ${Ex.fmtData(refPrazo)} (alerta de ${dias} dias).${proxima ? ` Vistoria antecipada em 1 mês: ${Ex.fmtData(proxima)}.` : ''}`;
             } else {
               badgeHtml = '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
-              desc = `Prazo regular até ${Ex.fmtData(refPrazo)}.${proxima ? ` Próxima vistoria antecipada: ${Ex.fmtData(proxima)}.` : ''}`;
+              desc = `Prazo regular até ${Ex.fmtData(refPrazo)}.${proxima ? ` Vistoria antecipada em 1 mês: ${Ex.fmtData(proxima)}.` : ''}`;
             }
           } else if (elStatus && elStatus.value === 'em_atraso') {
             badgeHtml = '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Em atraso</span>';
             desc = 'Sem data de vencimento informada; condição registrada sem alterar datas.';
           } else {
             badgeHtml = '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
-            desc = 'Informe a última vistoria ou o vencimento para cálculo automático (12 meses / 1 mês antes).';
+            desc = 'Informe a última vistoria ou o vencimento para cálculo automático (+12 meses e -1 mês).';
           }
 
           boxPrazo.innerHTML = `
@@ -786,20 +844,14 @@
         function aoAlterarUltima() {
           const ult = elUlt ? elUlt.value.trim() : '';
           if (!ult) return;
-          vencManual = false;
-          proxManual = false;
           const vencAuto = Ex.adicionarMesesISO(ult, 12);
           if (elVenc && vencAuto) elVenc.value = vencAuto;
-          if (elProx && vencAuto) elProx.value = Ex.subtrairMesesISO(vencAuto, 1);
+          sincronizarProximaAutomatica();
           atualizarPrazoCalculado({ sincronizarSelect: true });
         }
 
         function aoAlterarVencimento() {
-          vencManual = true;
-          const venc = elVenc ? elVenc.value.trim() : '';
-          if (venc && elProx && !proxManual) {
-            elProx.value = Ex.subtrairMesesISO(venc, 1);
-          }
+          sincronizarProximaAutomatica();
           atualizarPrazoCalculado({ sincronizarSelect: true });
         }
 
@@ -811,13 +863,10 @@
           elVenc.addEventListener('input', aoAlterarVencimento);
           elVenc.addEventListener('change', aoAlterarVencimento);
         }
-        if (elProx) {
-          elProx.addEventListener('input', () => { proxManual = true; atualizarPrazoCalculado({ sincronizarSelect: true }); });
-          elProx.addEventListener('change', () => { proxManual = true; atualizarPrazoCalculado({ sincronizarSelect: true }); });
-        }
         if (elStatus) {
           elStatus.addEventListener('change', () => atualizarPrazoCalculado({ sincronizarSelect: false }));
         }
+        sincronizarProximaAutomatica();
         atualizarPrazoCalculado({ sincronizarSelect: !editar });
       },
       campos: [
@@ -825,11 +874,11 @@
         { nome: 'cliente_id', rotulo: 'Cliente', tipo: 'select', obrig: true, opcoes: opcoes.clientes.map((c) => ({ v: c.id, t: c.nome })) },
         { nome: 'tipo', rotulo: 'Tipo', tipo: 'select', obrig: true, opcoes: Ex.TIPOS_EXT },
         { nome: 'capacidade', rotulo: 'Capacidade', max: 30, placeholder: 'Ex.: 6 kg' },
-        { tipo: 'secao', rotulo: 'Informações de Vistoria e Empresa', ajuda: 'Registre dados da última vistoria (inclusive por outra empresa). Vencimento = +12 meses e Próxima vistoria = 1 mês antes.' },
+        { tipo: 'secao', rotulo: 'Informações de Vistoria e Empresa', ajuda: 'Vencimento = última vistoria + 12 meses. Próxima vistoria = vencimento menos 1 mês (automática).' },
         { nome: 'empresa_ultima_vistoria', rotulo: 'Empresa responsável pela última vistoria', max: 120, placeholder: 'Nome da empresa vistoriadora (opcional)', largura: 'cheio' },
         { nome: 'data_ultima_vistoria', rotulo: 'Data da última vistoria', tipo: 'date' },
-        { nome: 'data_vencimento', rotulo: 'Data de vencimento (+12 meses)', tipo: 'date', ajuda: 'Preenchida automaticamente pela última vistoria (editável).' },
-        { nome: 'proxima_vistoria', rotulo: 'Data da próxima vistoria (1 mês antes)', tipo: 'date', largura: 'cheio', ajuda: 'Calculada 1 mês antes do vencimento (editável manualmente).' },
+        { nome: 'data_vencimento', rotulo: 'Data de vencimento (+12 meses)', tipo: 'date', ajuda: 'Preenchida automaticamente pela última vistoria (permite ajuste).' },
+        { nome: 'proxima_vistoria', rotulo: 'Próxima vistoria (1 mês antes do vencimento)', tipo: 'date', largura: 'cheio', leitura: true, ajuda: 'Calculada automaticamente (vencimento menos 1 mês), sem edição manual.' },
         { tipo: 'secao', rotulo: 'Informações de Status', ajuda: 'Procedimento do serviço e situação do prazo são informações independentes.' },
         { nome: 'situacao_procedimento', rotulo: 'Situação do serviço ou procedimento', tipo: 'select', vazio: 'Nenhum procedimento', opcoes: procedimentos.map((t) => ({ v: t, t })), ajuda: 'Ex.: Recarga, Teste hidrostático, Manutenção, Garantia ou Outros.' },
         { nome: 'status', rotulo: 'Situação do prazo', tipo: 'select', obrig: true, opcoes: [{ v: 'em_dia', t: 'Ativo · calculado pela data (Em dia / Próximo)' }, { v: 'em_atraso', t: 'Em atraso / Vencido' }, { v: 'inativo', t: 'Inativo' }], ajuda: 'Calculado pela data sem alterar a data registrada.' },
@@ -852,7 +901,179 @@
     return ok;
   };
 
-  /* ---------- detalhes reutilizáveis ---------- */
+  /* ---------- detalhes reutilizáveis e janela de prévia ---------- */
+  function badgePrazoDetalhe(ext, diasAlerta = 30) {
+    if (!ext) return '<span class="op-ind op-ind-cinza">—</span>';
+    if (ext.status === 'inativo') {
+      return '<span class="op-ind op-ind-cinza">Inativo</span>';
+    }
+    const refPrazo = ext.data_vencimento || ext.proxima_vistoria || '';
+    const hoje = Ex.hoje();
+    const limite = Ex.somaDias(Math.max(1, Number(diasAlerta || 30)), hoje);
+    if (ext.status === 'em_atraso' || (refPrazo && refPrazo < hoje)) {
+      return '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Vencido · Em atraso</span>';
+    }
+    if (refPrazo && refPrazo <= limite) {
+      return '<span class="op-ind op-ind-amarelo"><span class="op-ind-ponto" aria-hidden="true"></span>Próximo do vencimento</span>';
+    }
+    return '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
+  }
+  Ex.badgePrazoDetalhe = badgePrazoDetalhe;
+
+  const SVG_EXTINTOR_PLACEHOLDER = '<svg class="ger-previa-svg-co2" viewBox="0 0 64 80" aria-hidden="true">'
+    + '<rect x="26" y="4" width="12" height="6" rx="2" fill="#475569"/>'
+    + '<path d="M32 10v7M32 13h10" stroke="#334155" stroke-width="3.5" stroke-linecap="round"/>'
+    + '<path d="M42 13l11-4v11l-11-4z" fill="#1e293b"/>'
+    + '<rect x="19" y="17" width="26" height="54" rx="10" fill="#dc2626"/>'
+    + '<rect x="23" y="30" width="18" height="14" rx="2" fill="rgba(255,255,255,0.22)"/>'
+    + '<text x="32" y="40" text-anchor="middle" font-size="9" font-weight="700" fill="#ffffff" font-family="Arial,sans-serif">CO2</text>'
+    + '</svg>';
+
+  Ex.verExtintorPrevia = async (perfil, id, opcoes = {}) => {
+    try {
+      const comFotos = perfil === 'gerente' || perfil === 'operador';
+      const [d, f] = await Promise.all([
+        Ex.api(`/${perfil}/extintores/${id}`),
+        comFotos ? Ex.api(`/${perfil}/extintores/${id}/fotos`) : Promise.resolve({ itens: [] }),
+      ]);
+      const e = d.extintor;
+      const fotos = Array.isArray(f.itens) ? f.itens : [];
+      const podeEditar = perfil === 'gerente' && Ex.temPermissao('editar_extintor') && opcoes.permitirEditar !== false;
+      let fotoAtual = 0;
+
+      const autorHtml = e.criado_por_nome
+        ? `${esc(e.criado_por_nome)}${e.criado_por_perfil ? ` (${esc(Ex.rotulo('perfil', e.criado_por_perfil))})` : ''}${e.criado_por_codigo ? ` · <strong>${esc(e.criado_por_codigo)}</strong>` : ''}${e.criado_em ? ` em ${esc(Ex.fmtDataHora(e.criado_em))}` : ''}`
+        : (e.criado_em ? esc(Ex.fmtDataHora(e.criado_em)) : '—');
+
+      const corpoEl = document.createElement('div');
+      corpoEl.className = 'ger-ext-previa';
+      corpoEl.innerHTML = `
+        <div class="ger-ext-previa-foto">
+          ${fotos.length ? `
+            <div class="ger-previa-img-box">
+              <img id="ger-previa-img-principal" src="${esc(fotos[0].imagem)}" alt="Foto do extintor ${esc(e.codigo)}">
+            </div>
+            <div class="ger-previa-foto-meta" id="ger-previa-foto-meta">
+              <strong>${esc(fotos[0].descricao || 'Foto do extintor')}</strong>
+              <span>${esc(Ex.fmtData(fotos[0].data) || '')}${fotos[0].operador ? ` · ${esc(fotos[0].operador)}` : ''}</span>
+            </div>
+            ${fotos.length > 1 ? `
+              <div class="ger-previa-thumbs">
+                ${fotos.map((ft, idx) => `
+                  <button type="button" class="ger-previa-thumb${idx === 0 ? ' ativo' : ''}" data-thumb="${idx}" aria-label="Ver foto ${idx + 1}">
+                    <img src="${esc(ft.imagem)}" alt="">
+                  </button>`).join('')}
+              </div>` : ''}
+          ` : `
+            <div class="ger-previa-sem-foto">
+              ${SVG_EXTINTOR_PLACEHOLDER}
+              <strong>Sem foto cadastrada</strong>
+              <span>Nenhuma imagem enviada para este equipamento ainda.</span>
+            </div>`}
+        </div>
+
+        <div class="ger-ext-previa-info">
+          <div class="ger-previa-topo">
+            <div>
+              <h4>${esc(e.codigo)}${e.tipo ? ` · ${esc(e.tipo)}` : ''}${e.capacidade ? ` · ${esc(e.capacidade)}` : ''}</h4>
+              <p class="ger-previa-cli">${esc(e.cliente)}</p>
+            </div>
+            <div class="ger-previa-badges">
+              ${badgePrazoDetalhe(e, d.dias_alerta)}
+              ${estadoEnvioBadge(e)}
+            </div>
+          </div>
+
+          <div class="detalhe-grid">
+            <div><span>Código</span>${esc(e.codigo)}</div>
+            <div><span>Cliente</span>${esc(e.cliente)}</div>
+            <div><span>Tipo</span>${esc(e.tipo || '—')}</div>
+            <div><span>Capacidade</span>${esc(e.capacidade || '—')}</div>
+            <div><span>Local de instalação</span>${esc(e.local || '—')}</div>
+            <div><span>Procedimento / Serviço</span>${esc(e.situacao_procedimento || '—')}</div>
+            <div><span>Data da última vistoria</span>${Ex.fmtData(e.data_ultima_vistoria) || '—'}</div>
+            <div><span>Empresa vistoriadora</span>${esc(e.empresa_ultima_vistoria || '—')}</div>
+            <div><span>Data de vencimento</span><strong>${Ex.fmtData(e.data_vencimento) || '—'}</strong></div>
+            <div>
+              <span title="Vistoria antecipada em 1 mês em relação ao vencimento">Próxima vistoria (1 mês antes)</span>
+              <strong>${Ex.fmtData(e.proxima_vistoria) || '—'}</strong>
+              <small class="mudo" style="display:block;font-size:10.5px">Vistoria antecipada em 1 mês em relação ao vencimento</small>
+            </div>
+            <div><span>Situação do prazo</span>${esc(Ex.rotulo('ext', e.status))}</div>
+            <div><span>Cadastrado por</span>${autorHtml}</div>
+            <div style="grid-column:1/-1">
+              <span>Endereço ${e.endereco_proprio ? 'do extintor' : '(fixo do cliente)'}</span>
+              ${esc(e.endereco_texto || '—')}
+              ${e.endereco_texto ? ` &nbsp;${Ex.linksRota(e.endereco_texto, { waze: perfil !== 'motorista' })}` : ''}
+            </div>
+          </div>
+        </div>`;
+
+      const botoes = [];
+      if (podeEditar) {
+        botoes.push({
+          texto: 'Editar',
+          classe: 'btn-primario',
+          aoClicar: async (mm) => {
+            mm.fechar();
+            if (typeof opcoes.aoEditar === 'function') {
+              await opcoes.aoEditar(e);
+            } else {
+              await Ex.formExtintor({
+                perfil: 'gerente',
+                extintor: e,
+                diasAlerta: d.dias_alerta,
+                onSalvo: async () => {
+                  Ex.toast('Extintor atualizado.');
+                  if (typeof opcoes.onAtualizado === 'function') await opcoes.onAtualizado();
+                  await Ex.verExtintorPrevia(perfil, id, opcoes);
+                },
+              });
+            }
+          },
+        });
+      }
+      botoes.push({
+        texto: 'Histórico completo',
+        aoClicar: (mm) => {
+          mm.fechar();
+          Ex.verExtintor(perfil, id, opcoes);
+        },
+      });
+      botoes.push({ texto: 'Fechar', aoClicar: (mm) => mm.fechar() });
+
+      const m = Ex.modal({ titulo: `Prévia do extintor · ${e.codigo}`, corpo: corpoEl, largo: true, botoes });
+
+      corpoEl.addEventListener('click', (ev) => {
+        const th = ev.target.closest('[data-thumb]');
+        if (th) {
+          fotoAtual = Number(th.dataset.thumb);
+          const x = fotos[fotoAtual];
+          if (!x) return;
+          const imgP = corpoEl.querySelector('#ger-previa-img-principal');
+          const metaP = corpoEl.querySelector('#ger-previa-foto-meta');
+          if (imgP) imgP.src = x.imagem;
+          if (metaP) {
+            metaP.innerHTML = `<strong>${esc(x.descricao || 'Foto do extintor')}</strong><span>${esc(Ex.fmtData(x.data) || '')}${x.operador ? ` · ${esc(x.operador)}` : ''}</span>`;
+          }
+          corpoEl.querySelectorAll('[data-thumb]').forEach((b) => b.classList.toggle('ativo', Number(b.dataset.thumb) === fotoAtual));
+          return;
+        }
+        if (ev.target.id === 'ger-previa-img-principal' && fotos[fotoAtual]) {
+          const x = fotos[fotoAtual];
+          Ex.modal({
+            titulo: x.descricao || `Foto · ${e.codigo}`,
+            largo: true,
+            corpo: `<img src="${esc(x.imagem)}" alt="" style="max-width:100%;max-height:78vh;display:block;margin:0 auto;border-radius:6px">`,
+            botoes: [{ texto: 'Fechar', aoClicar: (mm) => mm.fechar() }],
+          });
+        }
+      });
+    } catch (err) {
+      Ex.toast(err.message, true);
+    }
+  };
+
   Ex.verExtintor = async (perfil, id, opcoes = {}) => {
     try {
       const comFotos = perfil === 'gerente' || perfil === 'operador';
@@ -991,6 +1212,7 @@
   };
 
   Ex.exportarExcel = (nomeArquivo, titulo, colunas, linhas) => {
+    const empresa = Ex.obterNomeEmpresa();
     const nomeFinal = /\.xls$/i.test(nomeArquivo) ? nomeArquivo : `${nomeArquivo}.xls`;
     const cab = colunas.map((c) => `<th style="background:#f1f4f7;border:1px solid #9aa5b4;padding:6px 8px;font-weight:bold;text-align:left">${esc(c)}</th>`).join('');
     const corpo = linhas.map((l) => `<tr>${l.map((c) => `<td style="border:1px solid #cfd5dc;padding:5px 8px;mso-number-format:'\\@'">${esc(c ?? '')}</td>`).join('')}</tr>`).join('');
@@ -998,7 +1220,7 @@
 <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" lang="pt-BR">
 <head><meta charset="utf-8"><title>${esc(titulo)}</title></head>
 <body>
-  <h2 style="font-family:Arial,sans-serif;color:#b42318;margin:0 0 6px">Extinsul Extintores Ltda.</h2>
+  <h2 style="font-family:Arial,sans-serif;color:#b42318;margin:0 0 6px">${esc(empresa)}</h2>
   <h3 style="font-family:Arial,sans-serif;color:#172033;margin:0 0 10px">${esc(titulo)}</h3>
   <table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:11pt">
     <thead><tr>${cab}</tr></thead>
@@ -1010,6 +1232,7 @@
   };
 
   Ex.exportarWord = (nomeArquivo, titulo, subtituloHtml, colunas, linhas) => {
+    const empresa = Ex.obterNomeEmpresa();
     const nomeFinal = /\.doc$/i.test(nomeArquivo) ? nomeArquivo : `${nomeArquivo}.doc`;
     const cab = colunas.map((c) => `<th style="background:#f1f4f7;border:1px solid #8a94a6;padding:6px 8px;font-size:10pt;text-align:left">${esc(c)}</th>`).join('');
     const corpo = linhas.map((l) => `<tr>${l.map((c) => `<td style="border:1px solid #c5ccd6;padding:5px 8px;font-size:10pt">${esc(c ?? '')}</td>`).join('')}</tr>`).join('');
@@ -1026,7 +1249,7 @@
 </style>
 </head>
 <body>
-  <h1>Extinsul Extintores Ltda.</h1>
+  <h1>${esc(empresa)}</h1>
   <h2>${esc(titulo)}</h2>
   ${subtituloHtml ? `<div class="sub">${subtituloHtml}</div>` : ''}
   <table><thead><tr>${cab}</tr></thead><tbody>${corpo}</tbody></table>
@@ -1054,6 +1277,7 @@
   };
 
   Ex.imprimirA4 = (titulo, empresaNome, htmlCorpo) => {
+    const empresa = empresaNome || Ex.obterNomeEmpresa();
     const f = document.createElement('iframe');
     f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     document.body.appendChild(f);
@@ -1077,13 +1301,13 @@
     </style></head><body>
       <div class="a4-cab">
         <div>
-          <h1>${esc(empresaNome || 'Extinsul Extintores Ltda.')}</h1>
+          <h1>${esc(empresa)}</h1>
           <h2>${esc(titulo)}</h2>
         </div>
         <div class="a4-meta">Documento A4<br>Emitido em ${esc(Ex.fmtData(Ex.hoje()))}</div>
       </div>
       ${htmlCorpo}
-      <div class="a4-rod"><span>${esc(empresaNome || 'Extinsul Extintores Ltda.')}</span><span>Página gerada pelo sistema</span></div>
+      <div class="a4-rod"><span>${esc(empresa)}</span><span>Página gerada pelo sistema</span></div>
     </body></html>`);
     d.close();
     setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 250);
@@ -1098,6 +1322,8 @@
     const sessao = Ex.sessao();
     if (!sessao || !sessao.token) { Ex.irLogin(); return; }
     if (sessao.perfil !== perfil) { Ex.irPainel(sessao.perfil); return; }
+
+    Ex.atualizarNomeEmpresa(Ex.obterNomeEmpresa());
 
     const primeiro = sessao.nome.split(' ')[0];
     document.querySelectorAll('.nomeUsuario').forEach((e) => { e.textContent = sessao.nome; });
@@ -1123,6 +1349,7 @@
 
     // confirma no servidor que a sessão ainda vale e sincroniza permissões atualizadas
     Ex.api('/eu').then((d) => {
+      if (d.empresa_nome) Ex.atualizarNomeEmpresa(d.empresa_nome);
       if (d.usuario.perfil !== perfil) {
         Ex.irPainel(d.usuario.perfil);
         return;

@@ -30,11 +30,13 @@ async function listarExtintores(req, res) {
   const querVencidos = incluir_vencidos === '1' || incluir_vencidos === 'true' || vencidos === '1' || vencidos === 'true';
 
   if (listaMeses.length && querVencidos) {
-    onde.push(`(substr(COALESCE(e.data_vencimento, e.proxima_vistoria), 1, 7) IN (${listaMeses.map(() => '?').join(',')}) OR (e.status != 'inativo' AND (e.status = 'em_atraso' OR COALESCE(e.data_vencimento, e.proxima_vistoria) < ?)))`);
-    args.push(...listaMeses, hoje);
+    const ph = listaMeses.map(() => '?').join(',');
+    onde.push(`(substr(COALESCE(e.data_vencimento, ''), 1, 7) IN (${ph}) OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) IN (${ph}) OR (e.status != 'inativo' AND (e.status = 'em_atraso' OR COALESCE(e.data_vencimento, e.proxima_vistoria) < ?)))`);
+    args.push(...listaMeses, ...listaMeses, hoje);
   } else if (listaMeses.length) {
-    onde.push(`substr(COALESCE(e.data_vencimento, e.proxima_vistoria), 1, 7) IN (${listaMeses.map(() => '?').join(',')})`);
-    args.push(...listaMeses);
+    const ph = listaMeses.map(() => '?').join(',');
+    onde.push(`(substr(COALESCE(e.data_vencimento, ''), 1, 7) IN (${ph}) OR substr(COALESCE(e.proxima_vistoria, ''), 1, 7) IN (${ph}))`);
+    args.push(...listaMeses, ...listaMeses);
   } else if (vencidos === '1' || vencidos === 'true') {
     onde.push("(e.status != 'inativo' AND (e.status = 'em_atraso' OR COALESCE(e.data_vencimento, e.proxima_vistoria) < ?))");
     args.push(hoje);
@@ -49,7 +51,8 @@ async function listarExtintores(req, res) {
     db.execute({ sql: `SELECT COUNT(*) AS n ${base}`, args }),
     db.execute({
       sql: `SELECT e.id, e.codigo, e.tipo, e.status, e.capacidade, e.local, e.proxima_vistoria,
-              e.data_vencimento, e.empresa_ultima_vistoria, e.data_ultima_vistoria, e.situacao_procedimento,
+              COALESCE(e.data_vencimento, e.proxima_vistoria) AS data_vencimento,
+              e.empresa_ultima_vistoria, e.data_ultima_vistoria, e.situacao_procedimento,
               e.criado_em, e.criado_por_nome, e.criado_por_perfil, e.criado_por_codigo,
               e.verificado_envio, e.verificado_em, e.enviado_motorista_id, e.enviado_em, um.nome AS enviado_motorista_nome,
               e.cliente_id, c.nome AS cliente,
@@ -61,11 +64,15 @@ async function listarExtintores(req, res) {
   ]);
   const itens = linhas(r).map((row) => {
     const ext = enderecoExtintor(row);
-    const dataRef = ext.data_vencimento || ext.proxima_vistoria;
+    const venc = ext.data_vencimento || ext.proxima_vistoria || null;
+    const prox = venc ? U.subtrairMesesISO(venc, 1) : (ext.proxima_vistoria || null);
+    const dataRef = venc || prox;
     const verif = Number(ext.verificado_envio || 0) === 1;
     const envId = ext.enviado_motorista_id ? Number(ext.enviado_motorista_id) : null;
     return {
       ...ext,
+      data_vencimento: venc,
+      proxima_vistoria: prox,
       verificado_envio: verif,
       enviado_motorista_id: envId,
       envio_estado: envId ? 'enviado' : (verif ? 'verificado' : 'nao_verificado'),
@@ -108,6 +115,8 @@ async function detalheExtintor(req, res) {
     }),
   ]);
   const ext = enderecoExtintor({ ...e.rows[0] });
+  ext.data_vencimento = ext.data_vencimento || ext.proxima_vistoria || null;
+  ext.proxima_vistoria = ext.data_vencimento ? U.subtrairMesesISO(ext.data_vencimento, 1) : (ext.proxima_vistoria || null);
   ext.verificado_envio = Number(ext.verificado_envio || 0) === 1;
   ext.enviado_motorista_id = ext.enviado_motorista_id ? Number(ext.enviado_motorista_id) : null;
   ext.envio_estado = ext.enviado_motorista_id ? 'enviado' : (ext.verificado_envio ? 'verificado' : 'nao_verificado');
@@ -268,7 +277,7 @@ async function criarExtintor(req, res) {
   const proximaInformada = U.data(b.proxima_vistoria, { nome: 'Próxima vistoria' });
   const data_vencimento = data_vencimentoInformada
     || (data_ultima_vistoria ? U.adicionarMesesISO(data_ultima_vistoria, 12) : proximaInformada);
-  const proxima = proximaInformada || (data_vencimento ? U.subtrairMesesISO(data_vencimento, 1) : null);
+  const proxima = data_vencimento ? U.subtrairMesesISO(data_vencimento, 1) : null;
   const situacao_procedimento = U.opcao(b.situacao_procedimento, PROCEDIMENTOS_EXT, { nome: 'Situação do serviço ou procedimento', obrig: false, padrao: null });
   const dataRefPrazo = data_vencimento || proxima;
   // Situação do prazo: calcula automaticamente sem sobrescrever as datas registradas

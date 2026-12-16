@@ -184,13 +184,16 @@ test('fluxo integrado de acessibilidade por usuario, dashboard, vistorias e manu
     });
     assert.equal(novoExt.status, 201);
     assert.match(novoExt.json.codigo, /^EXT-\d{3}$/);
+    assert.equal(novoExt.json.data_vencimento, '2026-11-10');
+    assert.equal(novoExt.json.proxima_vistoria, '2026-10-10');
 
-    // Detalhe preserva empresa, datas, procedimento e calcula status/prazo pela data vencida sem sobrescrever proxima_vistoria
+    // Detalhe preserva empresa, procedimento e calcula proxima_vistoria = data_vencimento - 1 mês automaticamente
     const detExt = await reqJson(`/api/operador/extintores/${novoExt.json.id}`, { token: novoTokenA });
     assert.equal(detExt.status, 200);
     assert.equal(detExt.json.extintor.empresa_ultima_vistoria, 'Concorrente Alfa Ltda.');
     assert.equal(detExt.json.extintor.data_ultima_vistoria, '2025-11-10');
-    assert.equal(detExt.json.extintor.proxima_vistoria, '2025-12-01');
+    assert.equal(detExt.json.extintor.data_vencimento, '2026-11-10');
+    assert.equal(detExt.json.extintor.proxima_vistoria, '2026-10-10');
     assert.equal(detExt.json.extintor.situacao_procedimento, 'Recarga');
     assert.equal(detExt.json.extintor.status, 'em_atraso');
     assert.equal(detExt.json.extintor.situacao_prazo, 'vencida');
@@ -203,8 +206,37 @@ test('fluxo integrado de acessibilidade por usuario, dashboard, vistorias e manu
     });
     assert.equal(invalProc.status, 400);
 
-    // 8. Gerente continua acessando OS normalmente (dados preservados)
+    // 8. Gerente e Motorista também persistem acessibilidade na rota universal /api/acessibilidade e recebem empresa_nome em /api/eu
     const tokenG = await autenticar('Carlos Silva', '1111');
+    const tokenM = await autenticar('Roberto Almeida', '3333');
+
+    const euGer = await reqJson('/api/eu', { token: tokenG });
+    assert.equal(euGer.status, 200);
+    assert.match(euGer.json.empresa_nome, /Extinsul/i);
+
+    const acessGerPut = await reqJson('/api/acessibilidade', {
+      method: 'PUT',
+      token: tokenG,
+      body: { tamanho_fonte: 130, escala: 110, leitor_tela: true, alto_contraste: false },
+    });
+    assert.equal(acessGerPut.status, 200);
+    assert.equal(acessGerPut.json.preferencias.tamanho_fonte, 130);
+    assert.equal(acessGerPut.json.preferencias.leitor_tela, true);
+
+    const acessMotPut = await reqJson('/api/acessibilidade', {
+      method: 'PUT',
+      token: tokenM,
+      body: { tamanho_fonte: 150, escala: 120, leitor_tela: false, alto_contraste: true },
+    });
+    assert.equal(acessMotPut.status, 200);
+    assert.equal(acessMotPut.json.preferencias.alto_contraste, true);
+
+    const acessGerGet = await reqJson('/api/acessibilidade', { token: tokenG });
+    assert.equal(acessGerGet.status, 200);
+    assert.equal(acessGerGet.json.tamanho_fonte, 130);
+    assert.equal(acessGerGet.json.alto_contraste, false);
+
+    // 9. Gerente continua acessando OS normalmente (dados preservados)
     const osGerente = await reqJson('/api/gerente/os', { token: tokenG });
     assert.equal(osGerente.status, 200);
     assert.ok(osGerente.json.itens.length >= 5);

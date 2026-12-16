@@ -577,12 +577,25 @@ body{
 }
 
 .logo{
-    padding:15px 10px 20px;
+    padding:14px 12px 16px;
     border-bottom:1px solid rgba(255,255,255,.15);
+    display:flex;
+    align-items:center;
+    gap:10px;
 }
 
-.logo strong{
-    font-size:16px;
+.logo-co2{
+    width:24px;
+    height:31px;
+    flex-shrink:0;
+}
+
+.logo-empresa{
+    font-size:13.5px;
+    line-height:1.25;
+    font-weight:700;
+    color:#ffffff;
+    word-break:break-word;
 }
 
 .logo span{
@@ -1828,8 +1841,7 @@ td{
 }
 
 /* ==========================================================
-   REORGANIZAÇÃO DO PAINEL DO OPERADOR + ACESSIBILIDADE
-   Escopo estrito ao Operador (#operador / body.op-painel)
+   ACESSIBILIDADE UNIVERSAL + VLIBRAS (Login e todos os perfis)
    ========================================================== */
 body.op-painel{
     --op-fonte-fator:1;
@@ -1848,9 +1860,12 @@ body.op-painel{
     border:0;
 }
 
-/* Folga inferior no conteúdo do Operador para o botão flutuante nunca cobrir itens no fim da página */
-#operador .conteudo{
-    padding-bottom:84px;
+/* Folga inferior para o VLibras e botão de acessibilidade nunca cobrirem controles finais */
+.painel .conteudo{
+    padding-bottom:148px;
+}
+#login .stage{
+    padding-bottom:148px;
 }
 
 /* Saudação personalizada */
@@ -2073,7 +2088,7 @@ body.op-painel{
     color:#1f2937;
 }
 
-/* Botão flutuante vermelho de acessibilidade (canto inferior direito, só no Operador) */
+/* Botão flutuante vermelho de acessibilidade (canto inferior direito, em todas as telas) */
 .op-fab-acess{
     position:fixed;
     right:18px;
@@ -2110,12 +2125,29 @@ body.op-painel{
     stroke-linejoin:round;
 }
 
+/* Posicionamento empilhado do VLibras imediatamente acima do botão de acessibilidade */
+[vw].enabled{
+    position:fixed !important;
+    right:18px !important;
+    top:auto !important;
+    bottom:calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+    transform:none !important;
+    z-index:1190 !important;
+}
+[vw] [vw-access-button]{
+    position:relative !important;
+    right:0 !important;
+    top:0 !important;
+    transform:none !important;
+    margin:0 !important;
+}
+
 /* Painel de configurações de acessibilidade (abre acima do botão inferior direito) */
 .op-acess-painel{
     position:fixed;
     right:18px;
     bottom:calc(80px + env(safe-area-inset-bottom, 0px));
-    z-index:1201;
+    z-index:1205;
     width:350px;
     max-width:calc(100vw - 24px);
     max-height:calc(100vh - 104px);
@@ -2263,47 +2295,69 @@ body.op-painel{
     border-top:1px solid #edf0f2;
 }
 
-/* Aplicação dinâmica de fonte e escala no painel do Operador */
-body.op-painel #operador .conteudo{
+/* Aplicação dinâmica de fonte e escala em TODAS as telas */
+body.op-painel .painel .conteudo{
     font-size:calc(14px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador .barra .tituloPagina{
+body.op-painel #login .login-card{
+    font-size:calc(14px * var(--op-fonte-fator, 1));
+    padding:calc(36px * var(--op-escala-fator, 1)) calc(32px * var(--op-escala-fator, 1)) calc(28px * var(--op-escala-fator, 1));
+}
+body.op-painel #login h1{
+    font-size:calc(16px * var(--op-fonte-fator, 1));
+}
+body.op-painel #login .subtitle,
+body.op-painel #login .field label,
+body.op-painel #login .row-between,
+body.op-painel #login .link-btn,
+body.op-painel #login .login-status{
+    font-size:calc(12.5px * var(--op-fonte-fator, 1));
+}
+body.op-painel #login .input-shell input{
+    font-size:calc(15px * var(--op-fonte-fator, 1));
+    min-height:calc(44px * var(--op-escala-fator, 1));
+}
+body.op-painel #login button.submit{
+    font-size:calc(14.5px * var(--op-fonte-fator, 1));
+    min-height:calc(46px * var(--op-escala-fator, 1));
+}
+body.op-painel .painel .barra .tituloPagina{
     font-size:calc(14px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador .barra .dataHoje2{
+body.op-painel .painel .barra .dataHoje2{
     font-size:calc(11.5px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador .menu li{
+body.op-painel .painel .menu li{
     font-size:calc(14px * var(--op-fonte-fator, 1));
     padding:calc(13px * var(--op-escala-fator, 1)) 16px;
 }
-body.op-painel #operador .boxTitulo{
+body.op-painel .painel .boxTitulo{
     font-size:calc(13.5px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador .card{
+body.op-painel .painel .card{
     padding:calc(13px * var(--op-escala-fator, 1));
 }
-body.op-painel #operador .cardTitulo{
+body.op-painel .painel .cardTitulo{
     font-size:calc(12px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador .cardNumero{
+body.op-painel .painel .cardNumero{
     font-size:calc(25px * var(--op-fonte-fator, 1) * var(--op-escala-fator, 1));
 }
-body.op-painel #operador .cardInfo{
+body.op-painel .painel .cardInfo{
     font-size:calc(11px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador table{
+body.op-painel .painel table{
     font-size:calc(12.5px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador th{
+body.op-painel .painel th{
     font-size:calc(11.5px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador .btn,
-body.op-painel #operador .pec-subaba,
-body.op-painel #operador .pec-cat-btn,
-body.op-painel #operador .entrada,
-body.op-painel #operador .toolbar input,
-body.op-painel #operador .toolbar select,
+body.op-painel .painel .btn,
+body.op-painel .painel .pec-subaba,
+body.op-painel .painel .pec-cat-btn,
+body.op-painel .painel .entrada,
+body.op-painel .painel .toolbar input,
+body.op-painel .painel .toolbar select,
 body.op-painel .modal .btn,
 body.op-painel .modal-corpo,
 body.op-painel .form-grid input,
@@ -2311,89 +2365,143 @@ body.op-painel .form-grid select,
 body.op-painel .form-grid textarea{
     font-size:calc(12.5px * var(--op-fonte-fator, 1));
 }
-body.op-painel #operador .btn{
+body.op-painel .painel .btn{
     padding:calc(8px * var(--op-escala-fator, 1)) calc(14px * var(--op-escala-fator, 1));
 }
-body.op-painel #operador .btn-sm{
+body.op-painel .painel .btn-sm{
     padding:calc(5px * var(--op-escala-fator, 1)) calc(10px * var(--op-escala-fator, 1));
     font-size:calc(11.5px * var(--op-fonte-fator, 1));
 }
 
-/* Modo compatível com leitor de tela: foco de alta visibilidade */
-body.op-leitor-tela #operador *:focus-visible,
+/* Modo compatível com leitor de tela: foco de alta visibilidade em todas as telas */
+body.op-leitor-tela *:focus-visible,
 body.op-leitor-tela .modal *:focus-visible,
 body.op-leitor-tela .op-acess-painel *:focus-visible{
     outline:3px solid #1672d4 !important;
     outline-offset:2px !important;
 }
 
-/* Modo Alto Contraste (escopado exclusivamente ao Operador) */
+/* Modo Alto Contraste (todas as telas: Login, Gerente, Operador e Motorista) */
 body.op-painel.op-alto-contraste,
-body.op-painel.op-alto-contraste #operador .conteudo{
+body.op-painel.op-alto-contraste .painel .conteudo,
+body.op-painel.op-alto-contraste #login{
     background:#000000 !important;
     color:#ffffff !important;
 }
-body.op-painel.op-alto-contraste #operador .cabOperador{
+body.op-painel.op-alto-contraste #login .login-scrim{
+    background:rgba(0, 0, 0, 0.88) !important;
+}
+body.op-painel.op-alto-contraste #login .login-card{
+    background:#0f172a !important;
+    color:#ffffff !important;
+    border:2px solid #ffffff !important;
+}
+body.op-painel.op-alto-contraste #login h1,
+body.op-painel.op-alto-contraste #login .field label,
+body.op-painel.op-alto-contraste #login .remember,
+body.op-painel.op-alto-contraste #login .step-item.is-current{
+    color:#ffffff !important;
+}
+body.op-painel.op-alto-contraste #login .subtitle,
+body.op-painel.op-alto-contraste #login .footnote,
+body.op-painel.op-alto-contraste #login .link-btn{
+    color:#fde047 !important;
+}
+body.op-painel.op-alto-contraste #login .input-shell{
+    background:#111827 !important;
+    border:2px solid #ffffff !important;
+}
+body.op-painel.op-alto-contraste #login .input-shell input{
+    color:#ffffff !important;
+}
+body.op-painel.op-alto-contraste #login .toggle-pass{
+    color:#fde047 !important;
+}
+body.op-painel.op-alto-contraste #login button.submit{
+    background:#fde047 !important;
+    color:#000000 !important;
+    border:2px solid #ffffff !important;
+}
+body.op-painel.op-alto-contraste .painel .cabecalho{
     background:#000000 !important;
     border:2px solid #fde047;
     color:#ffffff !important;
 }
-body.op-painel.op-alto-contraste #operador .menuOperador{
+body.op-painel.op-alto-contraste .painel .menu{
     background:#0b0f19 !important;
     border-right:2px solid #ffffff;
     color:#ffffff !important;
 }
-body.op-painel.op-alto-contraste #operador .menuOperador li.ativo{
+body.op-painel.op-alto-contraste .painel .menu li.ativo{
     background:#fde047 !important;
     color:#000000 !important;
     font-weight:700;
 }
-body.op-painel.op-alto-contraste #operador .barra,
-body.op-painel.op-alto-contraste #operador .op-boas-vindas,
-body.op-painel.op-alto-contraste #operador .box,
-body.op-painel.op-alto-contraste #operador .card,
-body.op-painel.op-alto-contraste #operador .op-nota-leitura,
-body.op-painel.op-alto-contraste #operador .infoBox,
+body.op-painel.op-alto-contraste .painel .barra,
+body.op-painel.op-alto-contraste .painel .op-boas-vindas,
+body.op-painel.op-alto-contraste .painel .ger-boas-vindas,
+body.op-painel.op-alto-contraste .painel .box,
+body.op-painel.op-alto-contraste .painel .card,
+body.op-painel.op-alto-contraste .painel .miniCard,
+body.op-painel.op-alto-contraste .painel .ger-nov-card,
+body.op-painel.op-alto-contraste .painel .ger-rel-meses,
+body.op-painel.op-alto-contraste .painel .mot-envio-card,
+body.op-painel.op-alto-contraste .painel .op-nota-leitura,
+body.op-painel.op-alto-contraste .painel .infoBox,
+body.op-painel.op-alto-contraste .painel .botaoInferior,
 body.op-painel.op-alto-contraste .modal,
 body.op-painel.op-alto-contraste .op-acess-painel{
     background:#0f172a !important;
     color:#ffffff !important;
     border:2px solid #ffffff !important;
 }
-body.op-painel.op-alto-contraste #operador .op-boas-vindas h2,
-body.op-painel.op-alto-contraste #operador .op-vist-topo h2,
-body.op-painel.op-alto-contraste #operador .cardNumero,
-body.op-painel.op-alto-contraste #operador td,
-body.op-painel.op-alto-contraste #operador th,
+body.op-painel.op-alto-contraste .painel .op-boas-vindas h2,
+body.op-painel.op-alto-contraste .painel .ger-boas-vindas-txt h2,
+body.op-painel.op-alto-contraste .painel .ger-novidades-cabecalho h3,
+body.op-painel.op-alto-contraste .painel .ger-nov-cliente,
+body.op-painel.op-alto-contraste .painel .ger-nov-nome,
+body.op-painel.op-alto-contraste .painel .op-vist-topo h2,
+body.op-painel.op-alto-contraste .painel .cardNumero,
+body.op-painel.op-alto-contraste .painel td,
+body.op-painel.op-alto-contraste .painel th,
+body.op-painel.op-alto-contraste .painel .titulo h2,
 body.op-painel.op-alto-contraste .modal-cab h3,
-body.op-painel.op-alto-contraste .op-acess-cab h3{
+body.op-painel.op-alto-contraste .op-acess-cab h3,
+body.op-painel.op-alto-contraste .ger-previa-topo h4{
     color:#ffffff !important;
 }
-body.op-painel.op-alto-contraste #operador .op-perfil-rotulo,
-body.op-painel.op-alto-contraste #operador .link,
-body.op-painel.op-alto-contraste #operador .verTodos,
-body.op-painel.op-alto-contraste #operador .cardInfo,
-body.op-painel.op-alto-contraste #operador .mudo,
-body.op-painel.op-alto-contraste #operador .op-vist-topo .sub,
-body.op-painel.op-alto-contraste #operador .barra .dataHoje2{
+body.op-painel.op-alto-contraste .painel .op-perfil-rotulo,
+body.op-painel.op-alto-contraste .painel .ger-perfil-rotulo,
+body.op-painel.op-alto-contraste .painel .link,
+body.op-painel.op-alto-contraste .painel .verTodos,
+body.op-painel.op-alto-contraste .painel .cardInfo,
+body.op-painel.op-alto-contraste .painel .mudo,
+body.op-painel.op-alto-contraste .painel .op-vist-topo .sub,
+body.op-painel.op-alto-contraste .painel .titulo .sub,
+body.op-painel.op-alto-contraste .painel .barra .dataHoje2,
+body.op-painel.op-alto-contraste .painel .ger-nov-venc strong,
+body.op-painel.op-alto-contraste .painel .ger-nov-toggle{
     color:#fde047 !important;
 }
-body.op-painel.op-alto-contraste #operador .op-bloco{
+body.op-painel.op-alto-contraste .painel .op-bloco{
     border:2px solid #ffffff !important;
     box-shadow:none;
 }
-body.op-painel.op-alto-contraste #operador .op-bloco-verde{ background:#065f46; }
-body.op-painel.op-alto-contraste #operador .op-bloco-azul{ background:#1e40af; }
-body.op-painel.op-alto-contraste #operador .op-bloco-cinza{ background:#1f2937; }
-body.op-painel.op-alto-contraste #operador .op-bloco-petroleo{ background:#115e59; }
-body.op-painel.op-alto-contraste #operador .op-bloco-roxo{ background:#5b21b6; }
-body.op-painel.op-alto-contraste #operador .op-bloco-laranja{ background:#9a3412; }
-body.op-painel.op-alto-contraste #operador .btn,
-body.op-painel.op-alto-contraste #operador .pec-subaba,
-body.op-painel.op-alto-contraste #operador .op-leg-btn,
-body.op-painel.op-alto-contraste #operador .op-check-filtro,
-body.op-painel.op-alto-contraste #operador .toolbar input,
-body.op-painel.op-alto-contraste #operador .toolbar select,
+body.op-painel.op-alto-contraste .painel .op-bloco-verde{ background:#065f46; }
+body.op-painel.op-alto-contraste .painel .op-bloco-azul{ background:#1e40af; }
+body.op-painel.op-alto-contraste .painel .op-bloco-cinza{ background:#1f2937; }
+body.op-painel.op-alto-contraste .painel .op-bloco-petroleo{ background:#115e59; }
+body.op-painel.op-alto-contraste .painel .op-bloco-roxo{ background:#5b21b6; }
+body.op-painel.op-alto-contraste .painel .op-bloco-laranja{ background:#9a3412; }
+body.op-painel.op-alto-contraste .painel .btn,
+body.op-painel.op-alto-contraste .painel .pec-subaba,
+body.op-painel.op-alto-contraste .painel .op-leg-btn,
+body.op-painel.op-alto-contraste .painel .op-check-filtro,
+body.op-painel.op-alto-contraste .painel .ger-mes-chip,
+body.op-painel.op-alto-contraste .painel .ger-nov-toggle,
+body.op-painel.op-alto-contraste .painel .toolbar input,
+body.op-painel.op-alto-contraste .painel .toolbar select,
+body.op-painel.op-alto-contraste .painel .ger-rel-meses select,
 body.op-painel.op-alto-contraste .modal input,
 body.op-painel.op-alto-contraste .modal select,
 body.op-painel.op-alto-contraste .modal textarea,
@@ -2403,36 +2511,37 @@ body.op-painel.op-alto-contraste .op-acess-toggle{
     color:#ffffff !important;
     border:2px solid #ffffff !important;
 }
-body.op-painel.op-alto-contraste #operador .pec-subaba.ativo,
-body.op-painel.op-alto-contraste #operador .op-leg-btn.ativo,
+body.op-painel.op-alto-contraste .painel .pec-subaba.ativo,
+body.op-painel.op-alto-contraste .painel .op-leg-btn.ativo,
+body.op-painel.op-alto-contraste .painel .ger-mes-chip.ativo,
 body.op-painel.op-alto-contraste .op-acess-opt.ativo{
     background:#fde047 !important;
     color:#000000 !important;
     border-color:#fde047 !important;
 }
-body.op-painel.op-alto-contraste #operador .btn-verde{
+body.op-painel.op-alto-contraste .painel .btn-verde{
     background:#14532d !important;
     color:#ffffff !important;
     border-color:#86efac !important;
 }
-body.op-painel.op-alto-contraste #operador .btn-primario{
+body.op-painel.op-alto-contraste .painel .btn-primario{
     background:#1e3a8a !important;
     color:#ffffff !important;
     border-color:#93c5fd !important;
 }
-body.op-painel.op-alto-contraste #operador .btn-perigo{
+body.op-painel.op-alto-contraste .painel .btn-perigo{
     background:#7f1d1d !important;
     color:#ffffff !important;
     border-color:#fecaca !important;
 }
-body.op-painel.op-alto-contraste #operador .op-ind-verde{ background:#064e3b; color:#bbf7d0; border-color:#86efac; }
-body.op-painel.op-alto-contraste #operador .op-ind-amarelo{ background:#78350f; color:#fde047; border-color:#fde047; }
-body.op-painel.op-alto-contraste #operador .op-ind-vermelho{ background:#7f1d1d; color:#fecaca; border-color:#fecaca; }
-body.op-painel.op-alto-contraste #operador tbody tr:hover td{ background:#1e293b !important; }
+body.op-painel.op-alto-contraste .painel .op-ind-verde{ background:#064e3b; color:#bbf7d0; border-color:#86efac; }
+body.op-painel.op-alto-contraste .painel .op-ind-amarelo{ background:#78350f; color:#fde047; border-color:#fde047; }
+body.op-painel.op-alto-contraste .painel .op-ind-vermelho{ background:#7f1d1d; color:#fecaca; border-color:#fecaca; }
+body.op-painel.op-alto-contraste .painel tbody tr:hover td{ background:#1e293b !important; }
 body.op-painel.op-alto-contraste .op-acess-cab{ background:#0b1120 !important; border-bottom:2px solid #ffffff; }
 body.op-painel.op-alto-contraste .op-acess-sub,
 body.op-painel.op-alto-contraste .op-acess-toggle span{ color:#e2e8f0 !important; }
-body.op-painel.op-alto-contraste #operador *:focus-visible,
+body.op-painel.op-alto-contraste *:focus-visible,
 body.op-painel.op-alto-contraste .op-acess-painel *:focus-visible{
     outline:3px solid #fde047 !important;
     outline-offset:2px !important;
@@ -2629,14 +2738,21 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     .op-bloco{
         min-height:calc(74px * var(--op-escala-fator, 1));
     }
-    #operador .conteudo{
-        padding-bottom:82px;
+    .painel .conteudo{
+        padding-bottom:136px;
+    }
+    #login .stage{
+        padding-bottom:136px;
     }
     .op-fab-acess{
         right:14px;
         bottom:calc(14px + env(safe-area-inset-bottom, 0px));
         width:48px;
         height:48px;
+    }
+    [vw].enabled{
+        right:14px !important;
+        bottom:calc(74px + env(safe-area-inset-bottom, 0px)) !important;
     }
     .op-acess-painel{
         top:auto;
@@ -2648,7 +2764,7 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     }
 }
 @media print{
-    .op-fab-acess, .op-acess-painel{ display:none !important; }
+    .op-fab-acess, .op-acess-painel, [vw]{ display:none !important; }
 }
 
 /* ==========================================================
@@ -2720,24 +2836,25 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     font-size:14px;
     font-weight:500;
 }
-#gerente .ger-novidades-lista{
-    display:flex;
-    flex-direction:column;
+#gerente .ger-novidades-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(290px, 1fr));
     gap:10px;
 }
 #gerente .ger-nov-card{
     width:100%;
     display:flex;
-    align-items:stretch;
+    flex-direction:column;
     justify-content:space-between;
-    gap:16px;
+    gap:8px;
     background:#ffffff;
     border:1px solid #d8dee6;
     border-radius:10px;
-    padding:14px 16px;
+    padding:12px 13px;
     text-align:left;
     color:#1f2937;
     cursor:pointer;
+    position:relative;
     box-shadow:0 1px 4px rgba(15, 23, 42, 0.05);
     transition:transform .16s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .16s ease, border-color .16s ease;
 }
@@ -2750,124 +2867,113 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     outline:2px solid #0b5ed7;
     outline-offset:2px;
 }
-#gerente .ger-nov-corpo{
+#gerente .ger-nov-topo{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:10px;
+}
+#gerente .ger-nov-info{
     flex:1 1 auto;
     min-width:0;
     display:flex;
     flex-direction:column;
-    gap:7px;
+    gap:4px;
 }
-#gerente .ger-nov-cliente-bloco{
+#gerente .ger-nov-selos{
     display:flex;
-    flex-direction:column;
-    align-items:flex-start;
-    gap:3px;
+    align-items:center;
+    flex-wrap:wrap;
+    gap:6px;
+    min-height:20px;
 }
-#gerente .ger-nov-cliente-ico{
-    width:24px;
-    height:24px;
+#gerente .ger-nov-novo-selo{
+    display:inline-flex;
+    align-items:center;
+    padding:2px 8px;
     border-radius:6px;
-    background:#f1f5f9;
-    border:1px solid #e2e8f0;
+    background:#0d9488;
+    color:#ffffff;
+    font-size:10.5px;
+    font-weight:700;
+    letter-spacing:0.3px;
+    text-transform:uppercase;
+}
+#gerente .ger-nov-alerta-wrap{
+    position:relative;
+    display:inline-flex;
+    align-items:center;
+}
+#gerente .ger-nov-alerta-btn{
+    width:22px;
+    height:22px;
+    border-radius:50%;
+    border:1px solid #f59e0b;
+    background:#fffbeb;
+    color:#b45309;
     display:inline-flex;
     align-items:center;
     justify-content:center;
-    color:#334155;
-    flex-shrink:0;
+    cursor:pointer;
+    padding:0;
 }
-#gerente .ger-nov-cliente-ico svg{
-    width:14px;
-    height:14px;
+#gerente .ger-nov-alerta-btn svg{
+    width:13px;
+    height:13px;
     stroke:currentColor;
     fill:none;
-    stroke-width:2;
+    stroke-width:2.2;
     stroke-linecap:round;
     stroke-linejoin:round;
 }
-#gerente .ger-nov-cliente-nome{
-    font-size:15.5px;
+#gerente .ger-nov-alerta-tip{
+    display:none;
+    position:absolute;
+    left:0;
+    top:calc(100% + 6px);
+    width:225px;
+    max-width:72vw;
+    padding:7px 9px;
+    border-radius:7px;
+    background:#0f172a;
+    color:#ffffff;
+    font-size:11.5px;
+    line-height:1.35;
+    font-weight:500;
+    box-shadow:0 8px 20px rgba(15, 23, 42, 0.25);
+    z-index:20;
+}
+#gerente .ger-nov-alerta-wrap:hover .ger-nov-alerta-tip,
+#gerente .ger-nov-alerta-wrap:focus-within .ger-nov-alerta-tip,
+#gerente .ger-nov-alerta-wrap.aberto .ger-nov-alerta-tip{
+    display:block;
+}
+#gerente .ger-nov-cliente{
+    font-size:14px;
     font-weight:700;
     line-height:1.25;
     color:#0f172a;
     word-break:break-word;
 }
-#gerente .ger-nov-ext-linha{
-    display:flex;
-    flex-wrap:wrap;
-    align-items:center;
-    gap:6px;
-    font-size:13.5px;
-    color:#334155;
-}
-#gerente .ger-nov-ext-cod{
-    font-weight:700;
-    color:#111827;
-    font-variant-numeric:tabular-nums;
-}
-#gerente .ger-nov-sep{
-    color:#94a3b8;
-}
-#gerente .ger-nov-meta{
-    display:flex;
-    flex-wrap:wrap;
-    align-items:center;
-    gap:6px;
+#gerente .ger-nov-nome{
     font-size:12.5px;
+    font-weight:600;
+    color:#334155;
+    word-break:break-word;
+}
+#gerente .ger-nov-venc{
+    font-size:12px;
     color:#475569;
     font-variant-numeric:tabular-nums;
 }
-#gerente .ger-nov-meta strong{
-    color:#1e293b;
-    font-weight:600;
-}
-#gerente .ger-nov-prazos{
-    display:flex;
-    flex-wrap:wrap;
-    align-items:center;
-    gap:8px;
-    margin-top:2px;
-    font-variant-numeric:tabular-nums;
-}
-#gerente .ger-nov-venc-destaque{
-    display:inline-flex;
-    align-items:center;
-    gap:5px;
-    padding:4px 10px;
-    border-radius:6px;
-    background:#fef2f2;
-    border:1px solid #fecaca;
+#gerente .ger-nov-venc strong{
     color:#991b1b;
-    font-size:12.5px;
-    font-weight:600;
-}
-#gerente .ger-nov-venc-destaque strong{
     font-weight:700;
-    color:#7f1d1d;
 }
-#gerente .ger-nov-prox-vist{
-    display:inline-flex;
-    align-items:center;
-    gap:5px;
-    padding:4px 10px;
-    border-radius:6px;
-    background:#eff6ff;
-    border:1px solid #bfdbfe;
-    color:#1e40af;
-    font-size:12.5px;
-    font-weight:600;
-}
-#gerente .ger-nov-prox-vist strong{
-    font-weight:700;
-    color:#1e3a8a;
-}
-#gerente .ger-nov-midia{
-    display:flex;
-    align-items:center;
+#gerente .ger-nov-foto-mini{
+    width:68px;
+    height:68px;
     flex-shrink:0;
-}
-#gerente .ger-nov-foto{
-    width:96px;
-    height:96px;
     border-radius:8px;
     border:1px solid #d1d5db;
     background:#f8fafc;
@@ -2876,29 +2982,177 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     align-items:center;
     justify-content:center;
 }
-#gerente .ger-nov-foto img{
+#gerente .ger-nov-foto-mini img{
     width:100%;
     height:100%;
     object-fit:cover;
     display:block;
 }
-#gerente .ger-nov-sem-foto{
+#gerente .ger-nov-ico-padrao{
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    width:100%;
+    height:100%;
+}
+#gerente .ger-nov-ico-padrao svg{
+    width:32px;
+    height:42px;
+}
+#gerente .ger-nov-extra{
+    border-top:1px dashed #e2e8f0;
+    padding-top:8px;
+    display:flex;
     flex-direction:column;
-    gap:5px;
-    padding:8px;
-    text-align:center;
+    gap:4px;
+    font-size:12px;
+    color:#475569;
+}
+#gerente .ger-nov-extra[hidden]{
+    display:none;
+}
+#gerente .ger-nov-extra span{
     color:#64748b;
-    font-size:11.5px;
     font-weight:600;
 }
-#gerente .ger-nov-sem-foto-ico svg{
-    width:26px;
-    height:26px;
-    stroke:#64748b;
-    fill:none;
-    stroke-width:1.8;
-    stroke-linecap:round;
-    stroke-linejoin:round;
+#gerente .ger-nov-acoes{
+    display:flex;
+    justify-content:flex-end;
+    padding-top:2px;
+}
+#gerente .ger-nov-toggle{
+    border:1px solid #cbd5e1;
+    background:#f8fafc;
+    color:#0f172a;
+    border-radius:6px;
+    padding:4px 10px;
+    font-size:11.5px;
+    font-weight:600;
+    cursor:pointer;
+}
+#gerente .ger-nov-toggle:hover{
+    background:#eef2f7;
+    border-color:#94a3b8;
+}
+
+/* Janela de prévia do extintor (foto ampliada à esquerda, dados à direita) */
+.ger-ext-previa{
+    display:grid;
+    grid-template-columns:280px minmax(0, 1fr);
+    gap:18px;
+    align-items:start;
+}
+.ger-ext-previa-foto{
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+}
+.ger-previa-img-box{
+    width:100%;
+    border-radius:8px;
+    border:1px solid #d5dbe2;
+    background:#f8fafc;
+    overflow:hidden;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-height:220px;
+    max-height:360px;
+}
+.ger-previa-img-box img{
+    width:100%;
+    max-height:360px;
+    object-fit:contain;
+    display:block;
+}
+.ger-previa-foto-meta{
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+    font-size:11.5px;
+    color:#64748b;
+}
+.ger-previa-foto-meta strong{
+    color:#1e293b;
+}
+.ger-previa-thumbs{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+}
+.ger-previa-thumb{
+    width:46px;
+    height:46px;
+    padding:0;
+    border-radius:6px;
+    border:2px solid #d5dbe2;
+    background:#fff;
+    overflow:hidden;
+    cursor:pointer;
+}
+.ger-previa-thumb.ativo{
+    border-color:#0d9488;
+}
+.ger-previa-thumb img{
+    width:100%;
+    height:100%;
+    object-fit:cover;
+    display:block;
+}
+.ger-previa-sem-foto{
+    border:1px dashed #cbd5e1;
+    border-radius:8px;
+    background:#f8fafc;
+    padding:28px 16px;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    gap:6px;
+    color:#475569;
+    font-size:12px;
+}
+.ger-previa-svg-co2{
+    width:72px;
+    height:90px;
+}
+.ger-previa-topo{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:10px;
+    flex-wrap:wrap;
+    margin-bottom:12px;
+    padding-bottom:10px;
+    border-bottom:1px solid #edf0f2;
+}
+.ger-previa-topo h4{
+    font-size:17px;
+    margin:0;
+    text-transform:none;
+    letter-spacing:0;
+    color:#0f172a;
+}
+.ger-previa-cli{
+    margin:3px 0 0;
+    font-size:13px;
+    font-weight:600;
+    color:#475569;
+}
+.ger-previa-badges{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+}
+@media(max-width:720px){
+    .ger-ext-previa{
+        grid-template-columns:1fr;
+    }
+    .ger-previa-img-box{
+        min-height:180px;
+        max-height:280px;
+    }
 }
 
 #gerente .ger-bloco-turquesa-vivo{ background:#0d9488; border-color:#0f766e; }
@@ -3151,33 +3405,46 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     display:flex;
     flex-wrap:wrap;
     align-items:center;
+    justify-content:space-between;
     gap:8px;
 }
-.ger-rel-chips{
-    display:flex;
-    flex-wrap:wrap;
+.ger-rel-meses select{
+    border:1px solid #d5dbe2;
+    border-radius:6px;
+    padding:5px 9px;
+    font-size:12px;
+    background:#fff;
+    color:#172033;
+}
+.ger-rel-ano-mes-grid{
+    display:grid;
+    grid-template-columns:repeat(6, minmax(0, 1fr));
     gap:6px;
     margin-top:8px;
 }
 .ger-mes-chip{
     display:inline-flex;
     align-items:center;
-    gap:6px;
-    padding:4px 10px;
+    justify-content:center;
+    min-height:34px;
+    padding:5px 8px;
     border-radius:6px;
-    border:1px solid #93c5fd;
-    background:#eff6ff;
-    color:#1e40af;
+    border:1px solid #cbd5e1;
+    background:#ffffff;
+    color:#1e293b;
     font-size:12px;
     font-weight:700;
-}
-.ger-mes-chip button{
-    background:none;
-    border:none;
-    color:#1e40af;
     cursor:pointer;
-    font-weight:700;
-    padding:0 2px;
+    transition:.15s ease;
+}
+.ger-mes-chip:hover{
+    border-color:#0b5ed7;
+    background:#eff6ff;
+}
+.ger-mes-chip.ativo{
+    border-color:#0b5ed7;
+    background:#0b5ed7;
+    color:#ffffff;
 }
 
 /* Permissões de Funcionários */
@@ -3298,13 +3565,18 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     #gerente .ger-boas-vindas-data{
         text-align:left;
     }
-    #gerente .ger-nov-card{
-        padding:12px;
-        gap:12px;
+    #gerente .ger-novidades-grid{
+        grid-template-columns:1fr;
     }
-    #gerente .ger-nov-foto{
-        width:76px;
-        height:76px;
+    #gerente .ger-nov-card{
+        padding:11px;
+    }
+    #gerente .ger-nov-foto-mini{
+        width:58px;
+        height:58px;
+    }
+    .ger-rel-ano-mes-grid{
+        grid-template-columns:repeat(4, minmax(0, 1fr));
     }
     #gerente .cal-grade,
     #gerente .cal-grade-cab{

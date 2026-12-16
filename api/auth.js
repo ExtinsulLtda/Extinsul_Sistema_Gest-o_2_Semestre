@@ -2,17 +2,41 @@
 const crypto = require('crypto');
 const express = require('express');
 const db = require('./db');
-const { HttpErro, wrap, normalizarPermissoes } = require('./util');
+const U = require('./util');
+const { HttpErro, wrap, normalizarPermissoes } = U;
 
 // Lido sob demanda (no Cloudflare Workers os secrets só existem depois que o Worker inicia)
 let segredoAleatorio = null;
+let segredoPersistido = null;
 function segredo() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  if (segredoPersistido) return segredoPersistido;
   if (!segredoAleatorio) {
     segredoAleatorio = crypto.randomBytes(32).toString('hex');
-    console.warn('[aviso] SESSION_SECRET não definido: sessões serão invalidadas a cada reinício.');
+    console.warn('[aviso] SESSION_SECRET não definido: configure SESSION_SECRET no ambiente externo.');
   }
   return segredoAleatorio;
+}
+
+// Quando SESSION_SECRET não foi definido externamente, persiste uma chave compartilhada no banco
+// para evitar perda de desafio/sessão entre múltiplas instâncias ou Workers isolados.
+async function garantirSegredo() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+  if (segredoPersistido) return segredoPersistido;
+  try {
+    const r = await db.execute({ sql: "SELECT valor FROM configuracoes WHERE chave = 'auth_segredo_interno'", args: [] });
+    if (r.rows[0]?.valor) {
+      segredoPersistido = String(r.rows[0].valor);
+      return segredoPersistido;
+    }
+    const novo = crypto.randomBytes(32).toString('hex');
+    await db.execute({ sql: "INSERT OR IGNORE INTO configuracoes(chave, valor) VALUES ('auth_segredo_interno', ?)", args: [novo] });
+    const r2 = await db.execute({ sql: "SELECT valor FROM configuracoes WHERE chave = 'auth_segredo_interno'", args: [] });
+    segredoPersistido = String(r2.rows[0]?.valor || novo);
+    return segredoPersistido;
+  } catch {
+    return segredo();
+  }
 }
 
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;   // 8 horas (sessão completa)
@@ -164,6 +188,7 @@ async function montarUsuarioSessao(row, id) {
 // Middleware: exige sessão completa válida (rejeita token intermediário da Etapa 1) e perfil autorizado
 function exige(...perfis) {
   return async (req, res, next) => {
+    await garantirSegredo();
     const h = req.headers.authorization || '';
     const u = le(h.startsWith('Bearer ') ? h.slice(7) : '');
     if (!u || u.tipo !== 'sessao') return res.status(401).json({ erro: 'Sessão inválida ou expirada.' });
@@ -385,6 +410,7 @@ router.get('/login/status', wrap(async (req, res) => {
 
 // Etapa 1: validação do PIN (não emite sessão final; retorna token de desafio da Etapa 2)
 router.post('/login', wrap(async (req, res) => {
+  await garantirSegredo();
   const ip = obterIp(req);
   const kIp = chaveIp(ip);
   const estIp = await lerEstado(kIp);
@@ -467,6 +493,7 @@ router.post('/login', wrap(async (req, res) => {
 
 // Etapa 2: confirmação do primeiro nome ou nome completo vinculado ao usuário da Etapa 1
 router.post('/login/confirmar-nome', wrap(async (req, res) => {
+  await garantirSegredo();
   const ip = obterIp(req);
   const kIp = chaveIp(ip);
   const estIp = await lerEstado(kIp);
@@ -526,12 +553,60 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
   await limparTentativas([kIp, kUser]);
   await registrarLog({ usuarioId: u.id, etapa: 'nome', resultado: 'sucesso', motivo: 'login_concluido', origem: ip });
   const token = assina({ id: Number(u.id), tipo: 'sessao', exp: Date.now() + TOKEN_TTL_MS });
-  const usuario = await montarUsuarioSessao(u, u.id);
-  res.json({ token, usuario });
+  const [usuario, cfg, acessRs] = await Promise.all([
+    montarUsuarioSessao(u, u.id),
+    U.getConfig().catch(() => ({ ...U.CONFIG_PADRAO })),
+    db.execute({
+      sql: 'SELECT usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em FROM usuario_acessibilidade WHERE usuario_id = ?',
+      args: [u.id],
+    }).catch(() => ({ rows: [] })),
+  ]);
+  res.json({
+    token,
+    usuario,
+    empresa_nome: cfg.empresa_nome || 'Extinsul Extintores Ltda.',
+    acessibilidade: U.formatarAcessibilidade(acessRs.rows[0], u.id),
+  });
 }));
 
 // Dados do usuário logado (usado pelas páginas para validar a sessão)
-router.get('/eu', exige(), (req, res) => res.json({ usuario: req.user }));
+router.get('/eu', exige(), wrap(async (req, res) => {
+  const cfg = await U.getConfig().catch(() => ({ ...U.CONFIG_PADRAO }));
+  res.json({ usuario: req.user, empresa_nome: cfg.empresa_nome || 'Extinsul Extintores Ltda.' });
+}));
+
+// Acessibilidade por usuário (todos os perfis autenticados: Gerente, Operador e Motorista)
+async function obterAcessibilidade(req, res) {
+  const rs = await db.execute({
+    sql: 'SELECT usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em FROM usuario_acessibilidade WHERE usuario_id = ?',
+    args: [req.user.id],
+  });
+  res.json(U.formatarAcessibilidade(rs.rows[0], req.user.id));
+}
+
+async function salvarAcessibilidade(req, res) {
+  const pref = U.validaAcessibilidade(req.body || {});
+  const agora = new Date().toISOString();
+  await db.execute({
+    sql: `INSERT INTO usuario_acessibilidade (usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(usuario_id) DO UPDATE SET
+            tamanho_fonte = excluded.tamanho_fonte,
+            escala = excluded.escala,
+            leitor_tela = excluded.leitor_tela,
+            alto_contraste = excluded.alto_contraste,
+            atualizado_em = excluded.atualizado_em`,
+    args: [req.user.id, pref.tamanho_fonte, pref.escala, pref.leitor_tela, pref.alto_contraste, agora],
+  });
+  const rs = await db.execute({
+    sql: 'SELECT usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em FROM usuario_acessibilidade WHERE usuario_id = ?',
+    args: [req.user.id],
+  });
+  res.json({ ok: true, preferencias: U.formatarAcessibilidade(rs.rows[0], req.user.id) });
+}
+
+router.get('/acessibilidade', exige(), wrap(obterAcessibilidade));
+router.put('/acessibilidade', exige(), wrap(salvarAcessibilidade));
 
 // Troca do próprio PIN
 router.put('/eu/pin', exige(), wrap(async (req, res) => {
@@ -549,6 +624,9 @@ module.exports = {
   exige,
   exigePermissao,
   exigeMaster,
+  garantirSegredo,
+  obterAcessibilidade,
+  salvarAcessibilidade,
   montarUsuarioSessao,
   hashPin,
   cifraPin,
