@@ -2,7 +2,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const db = require('./db');
-const { HttpErro, wrap } = require('./util');
+const { HttpErro, wrap, normalizarPermissoes } = require('./util');
 
 // Lido sob demanda (no Cloudflare Workers os secrets só existem depois que o Worker inicia)
 let segredoAleatorio = null;
@@ -135,6 +135,32 @@ function le(token) {
   } catch { return null; }
 }
 
+async function montarUsuarioSessao(row, id) {
+  let recebeAlertasPecas = null;
+  if (row.perfil === 'gerente') {
+    try {
+      const pr = await db.execute({ sql: 'SELECT recebe_alertas FROM pecas_preferencias_usuario WHERE usuario_id = ?', args: [id] });
+      if (pr.rows[0]) recebeAlertasPecas = Boolean(Number(pr.rows[0].recebe_alertas));
+    } catch {
+      recebeAlertasPecas = null;
+    }
+  }
+  const gerente_master = row.perfil === 'gerente' && Number(row.gerente_master || 0) === 1;
+  return {
+    id: Number(id),
+    nome: row.nome,
+    perfil: row.perfil,
+    codigo_apelido: row.codigo_apelido || null,
+    disponivel: row.disponivel === undefined || row.disponivel === null ? true : Number(row.disponivel) === 1,
+    gerente_master,
+    permissoes: normalizarPermissoes(row.permissoes_json, {
+      perfil: row.perfil,
+      gerente_master,
+      recebeAlertasPecas,
+    }),
+  };
+}
+
 // Middleware: exige sessão completa válida (rejeita token intermediário da Etapa 1) e perfil autorizado
 function exige(...perfis) {
   return async (req, res, next) => {
@@ -142,16 +168,40 @@ function exige(...perfis) {
     const u = le(h.startsWith('Bearer ') ? h.slice(7) : '');
     if (!u || u.tipo !== 'sessao') return res.status(401).json({ erro: 'Sessão inválida ou expirada.' });
     try {
-      const r = await db.execute({ sql: 'SELECT nome, perfil, ativo FROM usuarios WHERE id = ?', args: [u.id] });
+      const r = await db.execute({
+        sql: 'SELECT nome, perfil, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json FROM usuarios WHERE id = ?',
+        args: [u.id],
+      });
       const x = r.rows[0];
       if (!x || !x.ativo) return res.status(401).json({ erro: 'Usuário inativo.' });
-      req.user = { id: u.id, nome: x.nome, perfil: x.perfil };
+      req.user = await montarUsuarioSessao(x, u.id);
       if (perfis.length && !perfis.includes(x.perfil)) return res.status(403).json({ erro: 'Sem permissão.' });
       next();
     } catch (e) {
       console.error(e);
       res.status(500).json({ erro: 'Erro ao validar a sessão.' });
     }
+  };
+}
+
+function exigePermissao(chave, mensagem = 'Você não possui permissão para realizar esta ação.') {
+  return (req, res, next) => {
+    if (!req.user) return res.status(401).json({ erro: 'Sessão inválida ou expirada.' });
+    if (req.user.perfil !== 'gerente') return res.status(403).json({ erro: 'Sem permissão.' });
+    if (!req.user.permissoes || req.user.permissoes[chave] !== true) {
+      return res.status(403).json({ erro: mensagem });
+    }
+    next();
+  };
+}
+
+function exigeMaster() {
+  return (req, res, next) => {
+    if (!req.user) return res.status(401).json({ erro: 'Sessão inválida ou expirada.' });
+    if (req.user.perfil !== 'gerente' || !req.user.gerente_master) {
+      return res.status(403).json({ erro: 'Somente o Gerente Master pode configurar permissões.' });
+    }
+    next();
   };
 }
 
@@ -446,7 +496,7 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
   if (!nomeInformado) throw new HttpErro(400, 'Informe seu primeiro nome ou nome completo para confirmar.');
 
   const r = await db.execute({
-    sql: 'SELECT id, nome, perfil, ativo FROM usuarios WHERE id = ?',
+    sql: 'SELECT id, nome, perfil, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json FROM usuarios WHERE id = ?',
     args: [desafio.id],
   });
   const u = r.rows[0];
@@ -476,7 +526,8 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
   await limparTentativas([kIp, kUser]);
   await registrarLog({ usuarioId: u.id, etapa: 'nome', resultado: 'sucesso', motivo: 'login_concluido', origem: ip });
   const token = assina({ id: Number(u.id), tipo: 'sessao', exp: Date.now() + TOKEN_TTL_MS });
-  res.json({ token, usuario: { id: Number(u.id), nome: u.nome, perfil: u.perfil } });
+  const usuario = await montarUsuarioSessao(u, u.id);
+  res.json({ token, usuario });
 }));
 
 // Dados do usuário logado (usado pelas páginas para validar a sessão)
@@ -496,6 +547,9 @@ router.put('/eu/pin', exige(), wrap(async (req, res) => {
 module.exports = {
   router,
   exige,
+  exigePermissao,
+  exigeMaster,
+  montarUsuarioSessao,
   hashPin,
   cifraPin,
   decifraPin,

@@ -152,6 +152,10 @@ async function migrar(opcoes = {}) {
        PRIMARY KEY (os_id, extintor_id)
      )`);
   await addCol('usuarios', 'pin_cifrado', 'TEXT');   // cópia cifrada do PIN (só o gerente consegue ver)
+  await addCol('usuarios', 'codigo_apelido', 'TEXT');
+  await addCol('usuarios', 'disponivel', 'INTEGER NOT NULL DEFAULT 1');
+  await addCol('usuarios', 'gerente_master', 'INTEGER NOT NULL DEFAULT 0');
+  await addCol('usuarios', 'permissoes_json', 'TEXT');
   const novoTel = await addCol('clientes', 'telefone', 'TEXT');
   await addCol('clientes', 'email', 'TEXT');
   await addCol('clientes', 'endereco', 'TEXT');
@@ -169,8 +173,18 @@ async function migrar(opcoes = {}) {
   await addCol('extintores', 'criado_em', 'TEXT');
   await addCol('extintores', 'criado_por_id', 'INTEGER REFERENCES usuarios(id)');
   await addCol('extintores', 'criado_por_perfil', 'TEXT');
+  await addCol('extintores', 'criado_por_nome', 'TEXT');
+  await addCol('extintores', 'criado_por_codigo', 'TEXT');
   await addCol('extintores', 'data_vencimento', 'TEXT');
-  await db.execute(`CREATE TABLE IF NOT EXISTS extintores_novidades (
+  await addCol('extintores', 'verificado_envio', 'INTEGER NOT NULL DEFAULT 0');
+  await addCol('extintores', 'verificado_por_id', 'INTEGER REFERENCES usuarios(id)');
+  await addCol('extintores', 'verificado_em', 'TEXT');
+  await addCol('extintores', 'enviado_motorista_id', 'INTEGER REFERENCES usuarios(id)');
+  await addCol('extintores', 'enviado_em', 'TEXT');
+  await addCol('extintores', 'enviado_por_id', 'INTEGER REFERENCES usuarios(id)');
+
+  await db.batch([
+    `CREATE TABLE IF NOT EXISTS extintores_novidades (
        id               INTEGER PRIMARY KEY AUTOINCREMENT,
        extintor_id      INTEGER NOT NULL UNIQUE REFERENCES extintores(id) ON DELETE CASCADE,
        operador_id      INTEGER REFERENCES usuarios(id),
@@ -181,7 +195,52 @@ async function migrar(opcoes = {}) {
        motorista_id     INTEGER REFERENCES usuarios(id),
        enviado_em       TEXT,
        observacao       TEXT
-     )`);
+     )`,
+    `CREATE TABLE IF NOT EXISTS extintores_historico (
+       id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+       extintor_id            INTEGER NOT NULL REFERENCES extintores(id) ON DELETE CASCADE,
+       usuario_id             INTEGER REFERENCES usuarios(id),
+       usuario_nome           TEXT,
+       usuario_perfil         TEXT,
+       usuario_codigo         TEXT,
+       acao                   TEXT NOT NULL,
+       criado_em              TEXT NOT NULL,
+       dados_anteriores_json  TEXT,
+       dados_novos_json       TEXT
+     )`,
+    `CREATE TABLE IF NOT EXISTS calendario_anotacoes (
+       id              INTEGER PRIMARY KEY AUTOINCREMENT,
+       data            TEXT NOT NULL,
+       titulo          TEXT,
+       texto           TEXT NOT NULL,
+       criado_por      INTEGER REFERENCES usuarios(id),
+       criado_por_nome TEXT,
+       criado_em       TEXT NOT NULL,
+       atualizado_em   TEXT
+     )`,
+    `CREATE TABLE IF NOT EXISTS extintores_envios_motorista (
+       id               INTEGER PRIMARY KEY AUTOINCREMENT,
+       extintor_id      INTEGER NOT NULL REFERENCES extintores(id) ON DELETE CASCADE,
+       motorista_id     INTEGER NOT NULL REFERENCES usuarios(id),
+       enviado_por_id   INTEGER REFERENCES usuarios(id),
+       enviado_por_nome TEXT,
+       enviado_em       TEXT NOT NULL,
+       lida_em          TEXT,
+       observacao       TEXT
+     )`,
+    `CREATE TABLE IF NOT EXISTS extintores_alertas_vistos (
+       usuario_id      INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+       ultimo_visto_em TEXT NOT NULL
+     )`,
+    `CREATE TABLE IF NOT EXISTS reservas_codigos (
+       id         INTEGER PRIMARY KEY AUTOINCREMENT,
+       codigo     TEXT NOT NULL UNIQUE,
+       descricao  TEXT,
+       ativo      INTEGER NOT NULL DEFAULT 1,
+       criado_em  TEXT NOT NULL,
+       criado_por INTEGER REFERENCES usuarios(id)
+     )`,
+  ], 'write');
   await addCol('ordens_servico', 'descricao', 'TEXT');
   await addCol('ordens_servico', 'veiculo_id', 'INTEGER REFERENCES veiculos(id)');
 
@@ -214,7 +273,7 @@ async function migrar(opcoes = {}) {
   // eles NÃO podem voltar quando o servidor reinicia (isso acontecia com os exemplos antigos).
   const padrao = {
     empresa_nome: 'Extinsul Extintores Ltda.', empresa_telefone: '', empresa_email: '',
-    dias_alerta: '7', intervalo_vistoria_dias: '180',
+    dias_alerta: '7', intervalo_vistoria_dias: '180', email_mensal_destinatario: '',
   };
   for (const [k, v] of Object.entries(padrao)) {
     await db.execute({ sql: 'INSERT OR IGNORE INTO configuracoes(chave, valor) VALUES (?, ?)', args: [k, v] });
@@ -231,6 +290,42 @@ async function migrar(opcoes = {}) {
   const reservasSql = opcoes.reservasSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '004_reservas.sql'), 'utf8');
   await db.executeMultiple(reservasSql);
   await addCol('reservas_linhas', 'cliente_id', 'INTEGER REFERENCES clientes(id)');
+  // Expande CHECK de motivos ('E','V','P','O') e adiciona codigo_reserva/motivo_texto sem perder linhas
+  const rsvDef = await db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='reservas_linhas'");
+  const sqlRsv = rsvDef.rows[0]?.sql || '';
+  if (sqlRsv && /IN\s*\(\s*'E'\s*,\s*'V'\s*\)/i.test(sqlRsv)) {
+    await db.execute('PRAGMA foreign_keys = OFF');
+    try {
+      await db.batch([
+        `CREATE TABLE reservas_linhas_nova (
+           id            INTEGER PRIMARY KEY AUTOINCREMENT,
+           tabela_id     INTEGER NOT NULL REFERENCES reservas_tabelas(id) ON DELETE CASCADE,
+           ordem         INTEGER NOT NULL CHECK (ordem BETWEEN 1 AND 100),
+           numero        INTEGER NOT NULL CHECK (numero BETWEEN 0 AND 999999999),
+           codigo_reserva TEXT,
+           motivo        TEXT CHECK (motivo IN ('E', 'V', 'P', 'O')),
+           motivo_texto  TEXT,
+           movimentacao  TEXT CHECK (movimentacao IN ('Vai', 'Retornou')),
+           cliente_id    INTEGER REFERENCES clientes(id),
+           UNIQUE (tabela_id, numero),
+           UNIQUE (tabela_id, ordem)
+         )`,
+        `INSERT INTO reservas_linhas_nova(id, tabela_id, ordem, numero, motivo, movimentacao, cliente_id)
+         SELECT id, tabela_id, ordem, numero, motivo, movimentacao, cliente_id FROM reservas_linhas`,
+        'DROP TABLE reservas_linhas',
+        'ALTER TABLE reservas_linhas_nova RENAME TO reservas_linhas',
+        'CREATE INDEX IF NOT EXISTS idx_reservas_linhas_tabela ON reservas_linhas(tabela_id, ordem)',
+        'CREATE INDEX IF NOT EXISTS idx_reservas_linhas_cliente ON reservas_linhas(cliente_id)',
+      ], 'write');
+    } finally {
+      await db.execute('PRAGMA foreign_keys = ON');
+    }
+  } else {
+    await addCol('reservas_linhas', 'codigo_reserva', 'TEXT');
+    await addCol('reservas_linhas', 'motivo_texto', 'TEXT');
+  }
+  await addCol('reservas_emprestimos', 'codigo_reserva', 'TEXT');
+
   // Preferências de acessibilidade por usuário: idempotente e aditivo
   const acessibilidadeSql = opcoes.acessibilidadeSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '006_acessibilidade.sql'), 'utf8');
   await db.executeMultiple(acessibilidadeSql);
@@ -239,10 +334,22 @@ async function migrar(opcoes = {}) {
     'CREATE INDEX IF NOT EXISTS idx_fotos_data ON fotos(data)',
     'CREATE INDEX IF NOT EXISTS idx_fotos_ext ON fotos(extintor_id)',
     'CREATE INDEX IF NOT EXISTS idx_os_motorista ON ordens_servico(motorista_id, data)',
+    'CREATE INDEX IF NOT EXISTS idx_ext_hist_ext ON extintores_historico(extintor_id, id)',
+    'CREATE INDEX IF NOT EXISTS idx_cal_anot_data ON calendario_anotacoes(data)',
+    'CREATE INDEX IF NOT EXISTS idx_env_mot_mot ON extintores_envios_motorista(motorista_id, enviado_em)',
   ], 'write');
 
   if ((await contagem('usuarios')) === 0) {
     await seedInicial();
+  }
+
+  // Garante que o primeiro gerente cadastrado seja Gerente Master caso nenhum Master exista ainda
+  const masters = Number((await db.execute("SELECT COUNT(*) AS n FROM usuarios WHERE perfil = 'gerente' AND gerente_master = 1")).rows[0].n);
+  if (masters === 0) {
+    const primGer = await db.execute("SELECT id FROM usuarios WHERE perfil = 'gerente' ORDER BY id ASC LIMIT 1");
+    if (primGer.rows[0]) {
+      await db.execute({ sql: 'UPDATE usuarios SET gerente_master = 1 WHERE id = ?', args: [primGer.rows[0].id] });
+    }
   }
 
   // Migração de Peças é isolada ao final: erro nela não derruba login nem as demais abas
@@ -251,14 +358,14 @@ async function migrar(opcoes = {}) {
 
 async function seedInicial() {
   const usuarios = [
-    ['Carlos Silva', 'gerente', '1111'],
-    ['João Pereira', 'operador', '2222'],
-    ['Roberto Almeida', 'motorista', '3333'],
+    ['Carlos Silva', 'gerente', '1111', 1],
+    ['João Pereira', 'operador', '2222', 0],
+    ['Roberto Almeida', 'motorista', '3333', 0],
   ];
-  for (const [nome, perfil, pin] of usuarios) {
+  for (const [nome, perfil, pin, master] of usuarios) {
     await db.execute({
-      sql: 'INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo) VALUES (?,?,?,?,1)',
-      args: [nome, perfil, hashPin(pin), cifraPin(pin)],
+      sql: 'INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo, gerente_master, disponivel) VALUES (?,?,?,?,1,?,1)',
+      args: [nome, perfil, hashPin(pin), cifraPin(pin), master],
     });
   }
 

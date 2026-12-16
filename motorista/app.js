@@ -187,9 +187,59 @@
     }
   }
 
+  function fmtDataHoraMot(iso) {
+    if (Ex.fmtDataHora) return Ex.fmtDataHora(iso);
+    if (!iso) return '—';
+    const d = new Date(/Z|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : iso.replace(' ', 'T') + 'Z');
+    if (Number.isNaN(d.getTime())) return esc(iso);
+    return d.toLocaleString('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }
+
   async function inicio(cont) {
     const d = await api('/dashboard');
     const dt = Ex.dataExtensa();
+    const envios = Array.isArray(d.envios_extintores) ? d.envios_extintores : [];
+    const naoLidos = envios.filter((x) => !x.lida_em).length;
+
+    const blocoEnvios = envios.length ? `
+      <div class="box mot-envios-box" id="mot-envios-box">
+        <div class="boxTitulo">
+          <span>Extintores enviados para vistoria / coleta ${naoLidos ? `<span class="badge-alerta">${naoLidos} novo${naoLidos > 1 ? 's' : ''}</span>` : ''}</span>
+        </div>
+        <div class="mot-envios-lista">
+          ${envios.map((ev) => `
+            <div class="mot-envio-card${ev.lida_em ? ' mot-envio-lido' : ''}" data-envio-id="${ev.id}">
+              <div class="mot-envio-corpo">
+                <div class="mot-envio-topo">
+                  <strong>${esc(ev.cliente)}</strong>
+                  <span class="mot-envio-cod">${esc(ev.codigo)}</span>
+                  <span class="mudo">${esc(ev.tipo)}${ev.capacidade ? ` · ${esc(ev.capacidade)}` : ''}</span>
+                </div>
+                <div class="mot-envio-meta">
+                  ${ev.local ? `<span>Local: ${esc(ev.local)}</span>` : ''}
+                  ${ev.data_vencimento ? `<span>Vencimento: <strong>${fmtData(ev.data_vencimento)}</strong></span>` : ''}
+                  ${ev.proxima_vistoria ? `<span>Próx. vistoria: ${fmtData(ev.proxima_vistoria)}</span>` : ''}
+                </div>
+                ${ev.endereco_texto ? `<div class="mot-envio-end">Endereço: ${esc(ev.endereco_texto)} · ${Ex.linksRota(ev.endereco_texto, { waze: false })}</div>` : ''}
+                ${ev.observacao ? `<div class="mot-envio-obs"><strong>Observação:</strong> ${esc(ev.observacao)}</div>` : ''}
+                <div class="mudo mot-envio-rodape">Enviado por ${esc(ev.enviado_por_nome || 'Gerente')} em ${fmtDataHoraMot(ev.enviado_em)}</div>
+              </div>
+              <div class="mot-envio-acoes">
+                ${ev.lida_em
+                  ? `<span class="status verde">Lida em ${fmtDataHoraMot(ev.lida_em)}</span>`
+                  : `<button type="button" class="btn btn-sm btn-primario" data-ler-envio="${ev.id}">Marcar como lida</button>`}
+              </div>
+            </div>`).join('')}
+        </div>
+      </div>` : '';
+
     cont.innerHTML = `
       <div class="titulo"><div><h2>Minha Rota de Hoje</h2><p class="sub">Inclui pendências de dias anteriores.</p></div><p>${dt.dia}<br>${dt.semana}</p></div>
       <div class="resumoMotorista">
@@ -197,6 +247,7 @@
         <div class="miniCard"><div class="miniIcon">♟</div><div><strong>${d.clientes}</strong><span>Clientes</span></div></div>
         <div class="miniCard"><div class="miniIcon">✓</div><div><strong>${d.concluidas_hoje}</strong><span>Entregas concluídas hoje</span></div></div>
       </div>
+      ${blocoEnvios}
       <div class="box">${rotaHTML(d.rota)}</div>
       <div class="box">
         <div class="boxTitulo">▣ &nbsp; Ordens de Serviço do Dia <span class="verTodos link" data-ir="os">Ver todas</span></div>
@@ -212,12 +263,26 @@
           : '<div class="vazio">Nenhum veículo atribuído a você.</div>'}
       </div>
       <div class="infoBox"><strong>ⓘ &nbsp; Dicas</strong><br><br>Mantenha os comprovantes de entrega e peça o nome de quem recebeu. Em caso de imprevistos, entre em contato com o gerente.</div>`;
-    cont.addEventListener('click', (e) => {
+    cont.onclick = async (e) => {
+      const btnLer = e.target.closest('[data-ler-envio]');
+      if (btnLer) {
+        const id = Number(btnLer.dataset.lerEnvio);
+        btnLer.disabled = true;
+        try {
+          await api(`/extintores-envios/${id}/lida`, { method: 'PUT' });
+          Ex.toast('Notificação marcada como lida.');
+          await inicio(cont);
+        } catch (err) {
+          btnLer.disabled = false;
+          Ex.toast(err.message, true);
+        }
+        return;
+      }
       const ir = e.target.closest('[data-ir]');
       if (ir) { location.hash = '#' + ir.dataset.ir; return; }
       const ac = e.target.closest('[data-acao]');
-      if (ac) executa(ac.dataset.acao, d.rota[Number(ac.dataset.i)], Ex.recarregarPagina);
-    });
+      if (ac) executa(ac.dataset.acao, d.rota[Number(ac.dataset.i)], () => inicio(cont));
+    };
     mapaRota(cont, d.rota).catch((e) => { console.error(e); const i = cont.querySelector('#mapa-info'); if (i) i.textContent = 'Não foi possível montar a rota no mapa.'; });
   }
 

@@ -155,17 +155,17 @@ async function definirPreferenciaAlertas(usuarioId, ativo) {
 }
 
 // Middleware de autorização do módulo Peças no painel do Gerente:
-// além de exigir perfil 'gerente' (via exige('gerente')), bloqueia quem não ativou alertas em Configurações.
+// exige módulo Peças ativo nas permissões do usuário (mod_pecas).
 async function exigeAlertasPecas(req, res, next) {
   try {
     if (!req.user) return res.status(401).json({ erro: 'Sessão inválida.' });
-    const pref = await obterPreferenciaAlertas(req.user.id);
-    if (!pref.recebe_alertas) {
+    if (!req.user.permissoes || req.user.permissoes.mod_pecas !== true) {
       return res.status(403).json({
-        erro: 'Acesso restrito. Ative "Receber alertas de peças" em Configurações para acessar este módulo.',
+        erro: 'Acesso restrito. O módulo de Peças não está habilitado para o seu usuário.',
       });
     }
-    req.pecasPreferencia = pref;
+    const pref = await obterPreferenciaAlertas(req.user.id);
+    req.pecasPreferencia = { ...pref, recebe_alertas: true };
     next();
   } catch (e) {
     if (e instanceof HttpErro) return res.status(e.status).json({ erro: e.message });
@@ -649,16 +649,27 @@ function rotasGerente() {
   const r = express.Router();
   r.use(exigeModuloPecasDisponivel);
 
-  // Preferência individual de alertas (única rota acessível antes de ativar os alertas)
+  // Preferência individual de alertas (leitura liberada; alteração somente pelo Gerente Master)
   r.get('/preferencia', wrap(async (req, res) => {
-    const pref = await obterPreferenciaAlertas(req.user.id);
-    res.json({ recebe_alertas: pref.recebe_alertas });
+    const ativo = Boolean(req.user.permissoes && req.user.permissoes.mod_pecas === true);
+    res.json({ recebe_alertas: ativo });
   }));
 
   r.put('/preferencia', wrap(async (req, res) => {
+    if (!req.user.gerente_master) {
+      throw new HttpErro(403, 'Somente o Gerente Master pode configurar permissões.');
+    }
     const raw = req.body ? req.body.recebe_alertas : undefined;
     const ativo = raw === true || raw === 1 || raw === '1' || raw === 'true';
     const salvo = await definirPreferenciaAlertas(req.user.id, ativo);
+    const novasPerm = U.normalizarPermissoes({ ...(req.user.permissoes || {}), mod_pecas: ativo }, {
+      perfil: req.user.perfil,
+      gerente_master: req.user.gerente_master,
+    });
+    await db.execute({
+      sql: 'UPDATE usuarios SET permissoes_json = ? WHERE id = ?',
+      args: [JSON.stringify(novasPerm), req.user.id],
+    });
     res.json({ ok: true, ...salvo });
   }));
 
@@ -736,6 +747,9 @@ function rotasGerente() {
   }));
 
   r.delete('/tabelas/:id', wrap(async (req, res) => {
+    if (!req.user.permissoes || req.user.permissoes.excluir_registros !== true) {
+      throw new HttpErro(403, 'Você não possui permissão para excluir registros.');
+    }
     const id = inteiro(req.params.id, { obrig: true, nome: 'Tabela', min: 1 });
     res.json(await excluirTabelaComNotificacoes({
       tipo: 'peca',
@@ -807,6 +821,9 @@ function rotasGerente() {
   }));
 
   r.delete('/travas/tabelas/:id', wrap(async (req, res) => {
+    if (!req.user.permissoes || req.user.permissoes.excluir_registros !== true) {
+      throw new HttpErro(403, 'Você não possui permissão para excluir registros.');
+    }
     const id = inteiro(req.params.id, { obrig: true, nome: 'Tabela', min: 1 });
     res.json(await excluirTabelaComNotificacoes({
       tipo: 'trava_cordao',
@@ -854,6 +871,7 @@ module.exports = {
   obterPreferenciaAlertas,
   definirPreferenciaAlertas,
   exigeAlertasPecas,
+  listarNotificacoesGerente,
   rotasOperador,
   rotasGerente,
 };

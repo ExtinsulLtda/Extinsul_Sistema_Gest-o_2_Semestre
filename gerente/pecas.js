@@ -28,10 +28,16 @@
   }
 
   let apiGerente = null;
-  let alertasAtivos = false;
+  let sinoAtivo = false;
+  let alertasPecasAtivos = false;
   let timerPolling = null;
   let painelAberto = false;
-  let dadosNoti = { nao_conferidos: 0, novos: 0, mostrar_ponto: false, itens: [] };
+  let dadosNoti = {
+    mostrar_ponto: false,
+    total_nao_lidas: 0,
+    extintores: { autorizado: false, mostrar_ponto: false, novos: 0, este_mes: 0, proximo_mes: 0, itens: [] },
+    pecas: { autorizado: false, mostrar_ponto: false, nao_conferidos: 0, novos: 0, itens: [] },
+  };
   let aoAtualizarPagina = null;
   let sinoWrap = null;
   let ouvinteDocRegistrado = false;
@@ -76,7 +82,7 @@
     return true;
   }
 
-  /* ================= SINO DE NOTIFICAÇÕES ================= */
+  /* ================= SINO UNIFICADO DE NOTIFICAÇÕES ================= */
 
   function pararPolling() {
     if (timerPolling) {
@@ -87,9 +93,9 @@
 
   function iniciarPolling() {
     pararPolling();
-    if (!alertasAtivos) return;
+    if (!sinoAtivo) return;
     timerPolling = setInterval(() => {
-      if (alertasAtivos && document.visibilityState !== 'hidden') {
+      if (sinoAtivo && document.visibilityState !== 'hidden') {
         atualizarNotificacoes().catch(() => {});
       }
     }, 30000);
@@ -99,7 +105,7 @@
     const barra = document.querySelector('.barra');
     if (!barra) return;
 
-    if (!alertasAtivos) {
+    if (!sinoAtivo) {
       if (sinoWrap) sinoWrap.remove();
       sinoWrap = null;
       painelAberto = false;
@@ -128,52 +134,89 @@
       });
     }
 
-    const itensHtml = dadosNoti.itens.length
-      ? dadosNoti.itens.map((n, idx) => {
-          const ehPeca = n.tipo === 'peca';
-          const cls = ehPeca ? 'pec-noti-peca' : 'pec-noti-trava';
-          const tag = ehPeca
-            ? '<span class="pec-badge pec-badge-peca">Peça</span>'
-            : '<span class="pec-badge pec-badge-trava">Travas e Cordões</span>';
-          const resumo = ehPeca
-            ? `<strong>${esc(n.peca_nome)}</strong> · Seq. <strong>${esc(pad2(n.sequencia))}</strong> · Nº <strong>${esc(n.numero_peca)}</strong>`
-            : `Travas: <strong>${n.qtd_travas}</strong> · Cordões: <strong>${n.qtd_cordoes}</strong>`;
+    const ext = dadosNoti.extintores || { autorizado: false, itens: [] };
+    const pec = dadosNoti.pecas || { autorizado: false, itens: [], nao_conferidos: 0 };
 
-          return `<div class="pec-noti-item ${cls}" data-noti-idx="${idx}">
-            <div class="pec-noti-topo">
-              ${tag}
-              <span class="pec-noti-meta">${esc(dataBR(n.data_envio))} ${esc(n.horario_envio)}</span>
-            </div>
-            <div>OS <strong>${esc(n.os)}</strong> — ${resumo}</div>
-            <div class="pec-noti-meta">Operador: <strong>${esc(n.operador_nome)}</strong> · Tabela: ${esc(n.tabela_nome)} (#${esc(pad2(n.ordem))})</div>
-            ${n.motivo_analise ? `<div class="pec-motivo-chip">Motivo: ${esc(n.motivo_analise)}</div>` : ''}
-            <div class="pec-noti-controles">
-              <select class="pec-select-sit" data-noti-sit="${idx}" aria-label="Situação do lançamento">
-                <option value="nao_listado"${n.situacao === 'nao_listado' ? ' selected' : ''}>Não listado</option>
-                <option value="em_analise"${n.situacao === 'em_analise' ? ' selected' : ''}>Em análise</option>
-                <option value="conferido"${n.situacao === 'conferido' ? ' selected' : ''}>Conferido</option>
-              </select>
-              <button type="button" class="btn btn-sm" data-noti-abrir="${idx}">Abrir tabela</button>
-            </div>
-          </div>`;
-        }).join('')
-      : '<div class="aviso-vazio" style="padding:18px 8px">Nenhum lançamento de peças registrado ainda.</div>';
+    const secExtHtml = ext.autorizado
+      ? `<div class="ger-noti-sec">
+          <div class="ger-noti-sec-cab">
+            <strong>Extintores (${ext.itens.length})</strong>
+            <button type="button" class="link" id="sino-abrir-cal">Ver calendário</button>
+          </div>
+          ${ext.itens.length
+            ? ext.itens.map((x) => {
+                const esteMes = x.categoria === 'este_mes';
+                return `<div class="pec-noti-item ${esteMes ? 'ger-noti-ext-mes' : 'ger-noti-ext-prox'}">
+                  <div class="pec-noti-topo">
+                    <span class="pec-badge ${esteMes ? 'pec-badge-em_analise' : 'pec-badge-nao_listado'}">${esteMes ? 'Vence este mês' : 'Próximo mês (1 mês antes)'}</span>
+                    <span class="pec-noti-meta">${esc(dataBR(x.data_vencimento || x.proxima_vistoria))}</span>
+                  </div>
+                  <div><strong>${esc(x.codigo)}</strong> — ${esc(x.cliente)}</div>
+                  <div class="pec-noti-meta">${esc(x.tipo)}${x.local ? ` · ${esc(x.local)}` : ''}${x.proxima_vistoria ? ` · Próx. vistoria: ${esc(dataBR(x.proxima_vistoria))}` : ''}</div>
+                  <div class="pec-noti-controles">
+                    <button type="button" class="btn btn-sm" data-noti-ext="${Number(x.id)}">Abrir extintor</button>
+                  </div>
+                </div>`;
+              }).join('')
+            : '<div class="aviso-vazio" style="padding:10px 6px">Nenhum extintor vencendo neste ou no próximo mês.</div>'}
+        </div>`
+      : '';
+
+    const secPecHtml = pec.autorizado
+      ? `<div class="ger-noti-sec">
+          <div class="ger-noti-sec-cab">
+            <strong>Peças (${pec.nao_conferidos} pendente${pec.nao_conferidos === 1 ? '' : 's'})</strong>
+            <button type="button" class="link" id="sino-abrir-pecas">Abrir Peças</button>
+          </div>
+          ${pec.itens.length
+            ? pec.itens.map((n, idx) => {
+                const ehPeca = n.tipo === 'peca';
+                const cls = ehPeca ? 'pec-noti-peca' : 'pec-noti-trava';
+                const tag = ehPeca
+                  ? '<span class="pec-badge pec-badge-peca">Peça</span>'
+                  : '<span class="pec-badge pec-badge-trava">Travas e Cordões</span>';
+                const resumo = ehPeca
+                  ? `<strong>${esc(n.peca_nome)}</strong> · Seq. <strong>${esc(pad2(n.sequencia))}</strong> · Nº <strong>${esc(n.numero_peca)}</strong>`
+                  : `Travas: <strong>${n.qtd_travas}</strong> · Cordões: <strong>${n.qtd_cordoes}</strong>`;
+                return `<div class="pec-noti-item ${cls}" data-noti-idx="${idx}">
+                  <div class="pec-noti-topo">
+                    ${tag}
+                    <span class="pec-noti-meta">${esc(dataBR(n.data_envio))} ${esc(n.horario_envio)}</span>
+                  </div>
+                  <div>OS <strong>${esc(n.os)}</strong> — ${resumo}</div>
+                  <div class="pec-noti-meta">Operador: <strong>${esc(n.operador_nome)}</strong> · Tabela: ${esc(n.tabela_nome)} (#${esc(pad2(n.ordem))})</div>
+                  ${n.motivo_analise ? `<div class="pec-motivo-chip">Motivo: ${esc(n.motivo_analise)}</div>` : ''}
+                  <div class="pec-noti-controles">
+                    <select class="pec-select-sit" data-noti-sit="${idx}" aria-label="Situação do lançamento">
+                      <option value="nao_listado"${n.situacao === 'nao_listado' ? ' selected' : ''}>Não listado</option>
+                      <option value="em_analise"${n.situacao === 'em_analise' ? ' selected' : ''}>Em análise</option>
+                      <option value="conferido"${n.situacao === 'conferido' ? ' selected' : ''}>Conferido</option>
+                    </select>
+                    <button type="button" class="btn btn-sm" data-noti-abrir="${idx}">Abrir tabela</button>
+                  </div>
+                </div>`;
+              }).join('')
+            : '<div class="aviso-vazio" style="padding:10px 6px">Nenhum lançamento de peças registrado ainda.</div>'}
+        </div>`
+      : '';
+
+    const totalAlertas = (ext.autorizado ? ext.itens.length : 0) + (pec.autorizado ? pec.nao_conferidos : 0);
 
     sinoWrap.innerHTML = `
-      <button type="button" class="pec-sino-btn" id="pec-sino-btn" aria-label="Notificações de peças" aria-expanded="${painelAberto ? 'true' : 'false'}" title="Notificações de peças">
+      <button type="button" class="pec-sino-btn" id="pec-sino-btn" aria-label="Notificações" aria-expanded="${painelAberto ? 'true' : 'false'}" title="Notificações">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
           <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
         </svg>
-        ${dadosNoti.mostrar_ponto ? '<span class="pec-sino-ponto" id="pec-sino-ponto" title="Há lançamentos pendentes"></span>' : ''}
+        ${dadosNoti.mostrar_ponto ? '<span class="pec-sino-ponto" id="pec-sino-ponto" title="Há alertas não vistos"></span>' : ''}
       </button>
       ${painelAberto ? `
         <div class="pec-sino-painel" id="pec-sino-painel">
           <div class="pec-sino-cab">
-            <strong>Alertas de Peças (${dadosNoti.nao_conferidos} pendente${dadosNoti.nao_conferidos === 1 ? '' : 's'})</strong>
+            <strong>Notificações (${totalAlertas})</strong>
             <button type="button" class="btn btn-sm" id="pec-sino-atualizar">Atualizar</button>
           </div>
-          <div class="pec-sino-lista">${itensHtml}</div>
+          <div class="pec-sino-lista">${secExtHtml}${secPecHtml}</div>
         </div>` : ''}`;
 
     const btn = sinoWrap.querySelector('#pec-sino-btn');
@@ -183,7 +226,8 @@
       desenharSino();
       if (painelAberto) {
         await atualizarNotificacoes();
-        await apiGerente('/pecas/notificacoes/visto', { method: 'POST' }).catch(() => {});
+        await apiGerente('/notificacoes/visto', { method: 'POST', body: { tipo: 'todos' } }).catch(() => {});
+        await atualizarNotificacoes();
       }
     };
 
@@ -195,9 +239,36 @@
       };
     }
 
+    const btnCal = sinoWrap.querySelector('#sino-abrir-cal');
+    if (btnCal) {
+      btnCal.onclick = () => {
+        painelAberto = false;
+        desenharSino();
+        location.hash = '#calendario';
+      };
+    }
+
+    const btnPec = sinoWrap.querySelector('#sino-abrir-pecas');
+    if (btnPec) {
+      btnPec.onclick = () => {
+        painelAberto = false;
+        desenharSino();
+        location.hash = '#pecas';
+      };
+    }
+
+    sinoWrap.querySelectorAll('[data-noti-ext]').forEach((btnExt) => {
+      btnExt.onclick = () => {
+        const idExt = Number(btnExt.dataset.notiExt);
+        painelAberto = false;
+        desenharSino();
+        if (idExt) Ex.verExtintor('gerente', idExt);
+      };
+    });
+
     sinoWrap.querySelectorAll('[data-noti-sit]').forEach((sel) => {
       sel.onchange = async () => {
-        const item = dadosNoti.itens[Number(sel.dataset.notiSit)];
+        const item = pec.itens[Number(sel.dataset.notiSit)];
         if (!item) return;
         const ok = await alterarSituacaoItem({
           tipo: item.tipo,
@@ -216,7 +287,7 @@
 
     sinoWrap.querySelectorAll('[data-noti-abrir]').forEach((btnAb) => {
       btnAb.onclick = () => {
-        const item = dadosNoti.itens[Number(btnAb.dataset.notiAbrir)];
+        const item = pec.itens[Number(btnAb.dataset.notiAbrir)];
         if (!item) return;
         painelAberto = false;
         desenharSino();
@@ -227,38 +298,54 @@
   }
 
   async function atualizarNotificacoes() {
-    if (!apiGerente || !alertasAtivos) return;
+    if (!apiGerente || !sinoAtivo) return;
     try {
-      dadosNoti = await apiGerente('/pecas/notificacoes');
+      dadosNoti = await apiGerente('/notificacoes');
       desenharSino();
     } catch {
       // ignora erro pontual de rede durante polling em segundo plano
     }
   }
 
-  function atualizarPreferencia(ativo) {
-    alertasAtivos = Boolean(ativo);
+  function sincronizarEstadoSino() {
+    const temExt = Ex.temPermissao('mod_extintores');
+    const temPec = Ex.temPermissao('mod_pecas') || alertasPecasAtivos;
+    sinoAtivo = Boolean(temExt || temPec);
     const li = document.getElementById('menu-pecas');
-    if (li) li.hidden = !alertasAtivos;
-    if (alertasAtivos) {
+    if (li) li.hidden = !temPec;
+    if (sinoAtivo) {
       desenharSino();
       atualizarNotificacoes();
       iniciarPolling();
     } else {
       pararPolling();
-      dadosNoti = { nao_conferidos: 0, novos: 0, mostrar_ponto: false, itens: [] };
+      dadosNoti = {
+        mostrar_ponto: false,
+        total_nao_lidas: 0,
+        extintores: { autorizado: false, mostrar_ponto: false, novos: 0, este_mes: 0, proximo_mes: 0, itens: [] },
+        pecas: { autorizado: false, mostrar_ponto: false, nao_conferidos: 0, novos: 0, itens: [] },
+      };
       desenharSino();
     }
+  }
+
+  function atualizarPreferencia(ativo) {
+    alertasPecasAtivos = Boolean(ativo);
+    sincronizarEstadoSino();
   }
 
   async function iniciar(api) {
     apiGerente = api;
     try {
-      const pref = await apiGerente('/pecas/preferencia');
-      atualizarPreferencia(Boolean(pref && pref.recebe_alertas));
+      const pref = await apiGerente('/pecas/preferencia').catch(() => ({ recebe_alertas: false }));
+      alertasPecasAtivos = Boolean(pref && pref.recebe_alertas);
     } catch {
-      atualizarPreferencia(false);
+      alertasPecasAtivos = false;
     }
+    sincronizarEstadoSino();
+    window.addEventListener('ex:sessao-atualizada', () => {
+      sincronizarEstadoSino();
+    });
   }
 
   /* ================= PÁGINA PEÇAS DO GERENTE ================= */
@@ -350,15 +437,16 @@
 
   async function pagina(cont, { api, query }) {
     apiGerente = api;
-    const pref = await api('/pecas/preferencia');
-    atualizarPreferencia(Boolean(pref && pref.recebe_alertas));
+    const pref = await api('/pecas/preferencia').catch(() => ({ recebe_alertas: false }));
+    const temPecas = Ex.temPermissao('mod_pecas') || Boolean(pref && pref.recebe_alertas);
+    atualizarPreferencia(temPecas);
 
-    if (!pref || !pref.recebe_alertas) {
+    if (!temPecas) {
       cont.innerHTML = `
         <div class="titulo"><div><h2>Módulo Peças</h2></div></div>
         <div class="box">
           <div class="pec-alerta-bloqueado">
-            <strong>Acesso restrito.</strong> Apenas gerentes com a opção <strong>"Receber alertas de peças"</strong> ativada podem acessar esta aba.
+            <strong>Acesso restrito.</strong> Apenas gerentes com permissão ao <strong>Módulo Peças</strong> ativada podem acessar esta aba.
           </div>
           <button type="button" class="btn btn-primario" id="pec-ir-config">Ir para Configurações</button>
         </div>`;
@@ -422,7 +510,7 @@
               ${t.status === 'aberta'
                 ? `<button type="button" class="btn btn-sm" data-tab-status="${t.id}" data-novo-status="fechada">Fechar</button>`
                 : (t.total_linhas < 40 ? `<button type="button" class="btn btn-sm" data-tab-status="${t.id}" data-novo-status="aberta">Reabrir</button>` : '')}
-              <button type="button" class="btn btn-sm btn-perigo" data-tab-excluir="${t.id}">Excluir</button>
+              ${Ex.temPermissao('excluir_registros') ? `<button type="button" class="btn btn-sm btn-perigo" data-tab-excluir="${t.id}">Excluir</button>` : ''}
             </div>
           </div>`;
         }).join('')}

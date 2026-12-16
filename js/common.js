@@ -74,7 +74,32 @@
     d.setUTCDate(d.getUTCDate() + n);
     return d.toISOString().slice(0, 10);
   };
+  Ex.adicionarMesesISO = (iso, meses = 12) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+    if (!m) return '';
+    const ano = Number(m[1]);
+    const mesZero = Number(m[2]) - 1 + Number(meses || 0);
+    const dia = Number(m[3]);
+    const primeiro = new Date(Date.UTC(ano, mesZero, 1));
+    const ultimoDia = new Date(Date.UTC(primeiro.getUTCFullYear(), primeiro.getUTCMonth() + 1, 0)).getUTCDate();
+    const diaFinal = Math.min(dia, ultimoDia);
+    return `${primeiro.getUTCFullYear()}-${String(primeiro.getUTCMonth() + 1).padStart(2, '0')}-${String(diaFinal).padStart(2, '0')}`;
+  };
+  Ex.subtrairMesesISO = (iso, meses = 1) => Ex.adicionarMesesISO(iso, -Number(meses || 0));
   Ex.fmtData = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+  Ex.fmtDataHora = (iso) => {
+    if (!iso) return '—';
+    const d = new Date(/Z|[+-]\d{2}:?\d{2}$/.test(iso) ? iso : iso.replace(' ', 'T') + 'Z');
+    if (Number.isNaN(d.getTime())) return esc(iso);
+    return d.toLocaleString('pt-BR', {
+      timeZone: 'America/Sao_Paulo',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
   Ex.moeda = (n) => (n == null || n === '' ? '' : 'R$ ' + Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
   Ex.pct = (n, t) => (t ? (n / t * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '0%');
   Ex.dataExtensa = () => {
@@ -82,6 +107,31 @@
     const dia = d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Sao_Paulo' });
     const sem = d.toLocaleDateString('pt-BR', { weekday: 'long', timeZone: 'America/Sao_Paulo' });
     return { dia, semana: sem.charAt(0).toUpperCase() + sem.slice(1) };
+  };
+
+  Ex.PERMISSOES_LISTA = [
+    { chave: 'mod_extintores', rotulo: 'Módulo Extintores (alertas e Novidades)' },
+    { chave: 'mod_pecas', rotulo: 'Módulo Peças (alertas e tabelas de peças)' },
+    { chave: 'cadastrar_extintor', rotulo: 'Cadastrar extintor' },
+    { chave: 'editar_extintor', rotulo: 'Editar extintor' },
+    { chave: 'excluir_registros', rotulo: 'Excluir registros' },
+    { chave: 'editar_clientes', rotulo: 'Editar / cadastrar clientes' },
+    { chave: 'editar_funcionarios', rotulo: 'Editar / cadastrar funcionários' },
+    { chave: 'ver_exportar_relatorios', rotulo: 'Ver e exportar relatórios' },
+    { chave: 'enviar_motorista', rotulo: 'Enviar extintores para motorista' },
+    { chave: 'configurar_email', rotulo: 'Configurar envio mensal por e-mail' },
+  ];
+  Ex.ehMaster = () => {
+    const s = Ex.sessao();
+    return Boolean(s && s.perfil === 'gerente' && s.gerente_master);
+  };
+  Ex.temPermissao = (chave) => {
+    const s = Ex.sessao();
+    if (!s) return false;
+    if (s.perfil !== 'gerente') return true;
+    if (s.gerente_master) return true;
+    if (!s.permissoes || typeof s.permissoes !== 'object') return false;
+    return s.permissoes[chave] === true;
   };
 
   const MAPAS = {
@@ -615,16 +665,195 @@
     });
   };
 
-  function badgePrazoDetalhe(ext) {
-    const sit = ext.situacao_prazo;
-    if (sit === 'inativo' || ext.status === 'inativo') return '<span class="op-ind op-ind-cinza">Inativo</span>';
-    if (sit === 'vencida' || ext.status === 'em_atraso') return '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Vencido / Em atraso</span>';
-    if (sit === 'proximo') return '<span class="op-ind op-ind-amarelo"><span class="op-ind-ponto" aria-hidden="true"></span>Próximo do vencimento</span>';
-    return '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
+  function estadoEnvioBadge(ext) {
+    if (!ext || (!ext.envio_estado && !ext.verificado_envio && !ext.enviado_motorista_id)) return '';
+    if (ext.envio_estado === 'enviado' || ext.enviado_motorista_id) {
+      return `<span class="ger-envio-pill ger-envio-verde">✓ Enviado${ext.enviado_motorista_nome ? ' · ' + esc(ext.enviado_motorista_nome) : ''}</span>`;
+    }
+    if (ext.envio_estado === 'verificado' || ext.verificado_envio) {
+      return '<span class="ger-envio-pill ger-envio-amarelo">Verificado · Não enviado</span>';
+    }
+    return '<span class="ger-envio-pill ger-envio-vermelho">Não verificado</span>';
+  }
+  Ex.estadoEnvioBadge = estadoEnvioBadge;
+
+  function fmtResumoAlteracao(jsonStr) {
+    if (!jsonStr) return '';
+    try {
+      const obj = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+      const partes = [];
+      if (obj.tipo) partes.push(obj.tipo);
+      if (obj.capacidade) partes.push(obj.capacidade);
+      if (obj.data_ultima_vistoria) partes.push(`Últ.: ${Ex.fmtData(obj.data_ultima_vistoria)}`);
+      if (obj.data_vencimento) partes.push(`Venc.: ${Ex.fmtData(obj.data_vencimento)}`);
+      if (obj.proxima_vistoria) partes.push(`Próx.: ${Ex.fmtData(obj.proxima_vistoria)}`);
+      if (obj.situacao_procedimento) partes.push(obj.situacao_procedimento);
+      if (obj.local) partes.push(obj.local);
+      return partes.join(' · ');
+    } catch {
+      return '';
+    }
   }
 
+  /* ---------- formulário compartilhado de Extintor (Operador & Gerente) ---------- */
+  Ex.formExtintor = async ({ perfil = 'gerente', op = null, extintor = null, diasAlerta = null, api = null, onSalvo } = {}) => {
+    const reqApi = api || Ex.apiDe(perfil);
+    const opcoes = op || await reqApi('/opcoes');
+    const procedimentos = opcoes.procedimentos || ['Recarga', 'Teste hidrostático', 'Manutenção', 'Garantia', 'Outros'];
+    const dias = Math.max(1, Number(diasAlerta || opcoes.dias_alerta || 7));
+    const editar = Boolean(extintor && extintor.id);
+    const valoresIniciais = editar
+      ? {
+          ...extintor,
+          data_vencimento: extintor.data_vencimento || '',
+          ...Ex.valoresLocalizacao(extintor),
+        }
+      : { status: 'em_dia', ...Ex.valoresLocalizacao(null) };
+
+    let sel = null;
+    const ok = await Ex.formModal({
+      titulo: editar ? `Editar ${extintor.codigo}` : 'Novo extintor',
+      textoSalvar: editar ? 'Salvar alterações' : 'Salvar',
+      largo: true,
+      valores: valoresIniciais,
+      aoMontar: (form, m) => {
+        Ex.aoMontarLocalizacao(form, m);
+        sel = Ex.seletorFoto(form, {
+          rotulo: editar ? 'Adicionar nova foto do extintor (opcional)' : 'Foto do extintor (opcional)',
+          destaque: true,
+        });
+        if (perfil !== 'gerente' || Ex.temPermissao('editar_clientes')) {
+          Ex.botaoNovoCliente(form.elements.cliente_id, perfil);
+        }
+
+        const elUlt = form.elements.data_ultima_vistoria;
+        const elVenc = form.elements.data_vencimento;
+        const elProx = form.elements.proxima_vistoria;
+        const elStatus = form.elements.status;
+        const boxPrazo = form.querySelector('#op-prazo-resumo-form');
+
+        let vencManual = editar && Boolean(valoresIniciais.data_vencimento);
+        let proxManual = editar && Boolean(valoresIniciais.proxima_vistoria);
+
+        function atualizarPrazoCalculado({ sincronizarSelect = false } = {}) {
+          const venc = elVenc ? elVenc.value.trim() : '';
+          const proxima = elProx ? elProx.value.trim() : '';
+          const refPrazo = venc || proxima;
+          const hoje = Ex.hoje();
+          const limite = Ex.somaDias(dias, hoje);
+
+          if (sincronizarSelect && elStatus && elStatus.value !== 'inativo' && refPrazo) {
+            elStatus.value = refPrazo < hoje ? 'em_atraso' : 'em_dia';
+          }
+          if (!boxPrazo) return;
+
+          let badgeHtml = '';
+          let desc = '';
+          if (elStatus && elStatus.value === 'inativo') {
+            badgeHtml = '<span class="op-ind op-ind-cinza">Inativo</span>';
+            desc = refPrazo
+              ? `Equipamento inativo. As datas registradas permanecem preservadas.`
+              : 'Equipamento marcado como inativo.';
+          } else if (refPrazo) {
+            if (refPrazo < hoje) {
+              badgeHtml = '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Vencido · Em atraso</span>';
+              desc = `Vencimento em ${Ex.fmtData(refPrazo)}. Calculado automaticamente pela data registrada.`;
+            } else if (refPrazo <= limite) {
+              badgeHtml = '<span class="op-ind op-ind-amarelo"><span class="op-ind-ponto" aria-hidden="true"></span>Próximo do vencimento</span>';
+              desc = `Vence em ${Ex.fmtData(refPrazo)} (alerta de ${dias} dias). Calculado automaticamente pela data.`;
+            } else {
+              badgeHtml = '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
+              desc = `Prazo regular até ${Ex.fmtData(refPrazo)}.${proxima ? ` Próxima vistoria antecipada: ${Ex.fmtData(proxima)}.` : ''}`;
+            }
+          } else if (elStatus && elStatus.value === 'em_atraso') {
+            badgeHtml = '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Em atraso</span>';
+            desc = 'Sem data de vencimento informada; condição registrada sem alterar datas.';
+          } else {
+            badgeHtml = '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
+            desc = 'Informe a última vistoria ou o vencimento para cálculo automático (12 meses / 1 mês antes).';
+          }
+
+          boxPrazo.innerHTML = `
+            <div class="op-prazo-auto-card" role="status" aria-live="polite">
+              <div class="op-prazo-auto-topo">
+                <span class="op-prazo-auto-rotulo">Situação calculada do prazo</span>
+                ${badgeHtml}
+              </div>
+              <p class="op-prazo-auto-desc">${esc(desc)}</p>
+            </div>`;
+        }
+
+        function aoAlterarUltima() {
+          const ult = elUlt ? elUlt.value.trim() : '';
+          if (!ult) return;
+          vencManual = false;
+          proxManual = false;
+          const vencAuto = Ex.adicionarMesesISO(ult, 12);
+          if (elVenc && vencAuto) elVenc.value = vencAuto;
+          if (elProx && vencAuto) elProx.value = Ex.subtrairMesesISO(vencAuto, 1);
+          atualizarPrazoCalculado({ sincronizarSelect: true });
+        }
+
+        function aoAlterarVencimento() {
+          vencManual = true;
+          const venc = elVenc ? elVenc.value.trim() : '';
+          if (venc && elProx && !proxManual) {
+            elProx.value = Ex.subtrairMesesISO(venc, 1);
+          }
+          atualizarPrazoCalculado({ sincronizarSelect: true });
+        }
+
+        if (elUlt) {
+          elUlt.addEventListener('input', aoAlterarUltima);
+          elUlt.addEventListener('change', aoAlterarUltima);
+        }
+        if (elVenc) {
+          elVenc.addEventListener('input', aoAlterarVencimento);
+          elVenc.addEventListener('change', aoAlterarVencimento);
+        }
+        if (elProx) {
+          elProx.addEventListener('input', () => { proxManual = true; atualizarPrazoCalculado({ sincronizarSelect: true }); });
+          elProx.addEventListener('change', () => { proxManual = true; atualizarPrazoCalculado({ sincronizarSelect: true }); });
+        }
+        if (elStatus) {
+          elStatus.addEventListener('change', () => atualizarPrazoCalculado({ sincronizarSelect: false }));
+        }
+        atualizarPrazoCalculado({ sincronizarSelect: !editar });
+      },
+      campos: [
+        { nome: 'codigo', rotulo: 'Código', max: 20, leitura: editar, maiusculas: true, placeholder: 'Automático', ajuda: editar ? '' : 'Em branco = gera EXT-### automaticamente.' },
+        { nome: 'cliente_id', rotulo: 'Cliente', tipo: 'select', obrig: true, opcoes: opcoes.clientes.map((c) => ({ v: c.id, t: c.nome })) },
+        { nome: 'tipo', rotulo: 'Tipo', tipo: 'select', obrig: true, opcoes: Ex.TIPOS_EXT },
+        { nome: 'capacidade', rotulo: 'Capacidade', max: 30, placeholder: 'Ex.: 6 kg' },
+        { tipo: 'secao', rotulo: 'Informações de Vistoria e Empresa', ajuda: 'Registre dados da última vistoria (inclusive por outra empresa). Vencimento = +12 meses e Próxima vistoria = 1 mês antes.' },
+        { nome: 'empresa_ultima_vistoria', rotulo: 'Empresa responsável pela última vistoria', max: 120, placeholder: 'Nome da empresa vistoriadora (opcional)', largura: 'cheio' },
+        { nome: 'data_ultima_vistoria', rotulo: 'Data da última vistoria', tipo: 'date' },
+        { nome: 'data_vencimento', rotulo: 'Data de vencimento (+12 meses)', tipo: 'date', ajuda: 'Preenchida automaticamente pela última vistoria (editável).' },
+        { nome: 'proxima_vistoria', rotulo: 'Data da próxima vistoria (1 mês antes)', tipo: 'date', largura: 'cheio', ajuda: 'Calculada 1 mês antes do vencimento (editável manualmente).' },
+        { tipo: 'secao', rotulo: 'Informações de Status', ajuda: 'Procedimento do serviço e situação do prazo são informações independentes.' },
+        { nome: 'situacao_procedimento', rotulo: 'Situação do serviço ou procedimento', tipo: 'select', vazio: 'Nenhum procedimento', opcoes: procedimentos.map((t) => ({ v: t, t })), ajuda: 'Ex.: Recarga, Teste hidrostático, Manutenção, Garantia ou Outros.' },
+        { nome: 'status', rotulo: 'Situação do prazo', tipo: 'select', obrig: true, opcoes: [{ v: 'em_dia', t: 'Ativo · calculado pela data (Em dia / Próximo)' }, { v: 'em_atraso', t: 'Em atraso / Vencido' }, { v: 'inativo', t: 'Inativo' }], ajuda: 'Calculado pela data sem alterar a data registrada.' },
+        { tipo: 'bloco', id: 'op-prazo-resumo-form', html: '' },
+        ...Ex.camposLocalizacao(),
+      ],
+      salvar: async (v) => {
+        const img = sel ? sel.obter() : '';
+        if (editar) {
+          await reqApi(`/extintores/${extintor.id}`, { method: 'PUT', body: v });
+          if (img) {
+            await reqApi(`/extintores/${extintor.id}/fotos`, { method: 'POST', body: { imagem: img, descricao: 'Foto adicionada na edição' } });
+          }
+        } else {
+          await reqApi('/extintores', { method: 'POST', body: { ...v, imagem: img || undefined } });
+        }
+      },
+    });
+    if (ok && onSalvo) await onSalvo();
+    return ok;
+  };
+
   /* ---------- detalhes reutilizáveis ---------- */
-  Ex.verExtintor = async (perfil, id) => {
+  Ex.verExtintor = async (perfil, id, opcoes = {}) => {
     try {
       const comFotos = perfil === 'gerente' || perfil === 'operador';
       const [d, f] = await Promise.all([
@@ -633,33 +862,79 @@
       ]);
       const e = d.extintor, eu = Ex.sessao() || {};
       const fotos = f.itens;
+      const historico = Array.isArray(d.historico) ? d.historico : [];
+      const podeEditar = perfil === 'gerente' && Ex.temPermissao('editar_extintor') && opcoes.permitirEditar !== false;
+      const podeAddFoto = perfil === 'operador' || (perfil === 'gerente' && Ex.temPermissao('editar_extintor'));
+      const podeExcluirFoto = (x) => (perfil === 'gerente' ? Ex.temPermissao('excluir_registros') : x.operador_id === eu.id);
+
+      const autorHtml = e.criado_por_nome
+        ? `${esc(e.criado_por_nome)}${e.criado_por_perfil ? ` (${esc(Ex.rotulo('perfil', e.criado_por_perfil))})` : ''}${e.criado_por_codigo ? ` · <strong>${esc(e.criado_por_codigo)}</strong>` : ''}${e.criado_em ? ` em ${esc(Ex.fmtDataHora(e.criado_em))}` : ''}`
+        : (e.criado_em ? esc(Ex.fmtDataHora(e.criado_em)) : '—');
+
       const corpo = `<div class="detalhe-grid">
           <div><span>Código</span>${esc(e.codigo)}</div><div><span>Cliente</span>${esc(e.cliente)}</div>
           <div><span>Tipo</span>${esc(e.tipo)}</div><div><span>Capacidade</span>${esc(e.capacidade || '—')}</div>
           <div><span>Local de instalação</span>${esc(e.local || '—')}</div><div><span>Situação do prazo</span>${badgePrazoDetalhe(e)}</div>
-          <div><span>Procedimento</span>${esc(e.situacao_procedimento || '—')}</div><div><span>Próxima vistoria</span>${Ex.fmtData(e.proxima_vistoria) || '—'}</div>
+          <div><span>Procedimento</span>${esc(e.situacao_procedimento || '—')}</div><div><span>Data de vencimento</span>${Ex.fmtData(e.data_vencimento) || '—'}</div>
+          <div><span>Próxima vistoria (1 mês antes)</span>${Ex.fmtData(e.proxima_vistoria) || '—'}</div><div><span>Situação de envio</span>${estadoEnvioBadge(e) || '—'}</div>
           <div><span>Empresa da última vistoria</span>${esc(e.empresa_ultima_vistoria || '—')}</div><div><span>Data da última vistoria</span>${Ex.fmtData(e.data_ultima_vistoria) || '—'}</div>
+          <div style="grid-column:1/-1"><span>Cadastrado por</span>${autorHtml}</div>
           <div style="grid-column:1/-1"><span>Endereço ${e.endereco_proprio ? 'do extintor' : '(fixo do cliente)'}</span>${esc(e.endereco_texto || '—')}
             ${e.endereco_texto ? `  ${Ex.linksRota(e.endereco_texto, { waze: perfil !== 'motorista' })}` : ''}</div></div>
         ${comFotos ? `<h4>Fotos (${fotos.length})</h4>${fotos.length ? `<div class="galeria">${fotos.map((x, i) => `<div class="foto-card">
             <img src="${x.imagem}" alt="${esc(x.descricao || 'Foto do extintor')}" data-ampliar="${i}">
             <div class="info"><strong>${esc(x.descricao || 'Sem descrição')}</strong>${Ex.fmtData(x.data)} · ${esc(x.operador || '')}
-              ${perfil === 'gerente' || x.operador_id === eu.id ? `<div style="margin-top:6px"><button class="btn btn-sm btn-perigo" data-excluir-foto="${i}">Excluir</button></div>` : ''}</div></div>`).join('')}</div>` : '<div class="vazio">Nenhuma foto deste extintor.</div>'}` : ''}
+              ${podeExcluirFoto(x) ? `<div style="margin-top:6px"><button class="btn btn-sm btn-perigo" data-excluir-foto="${i}">Excluir</button></div>` : ''}</div></div>`).join('')}</div>` : '<div class="vazio">Nenhuma foto deste extintor.</div>'}` : ''}
         <h4>Últimas vistorias</h4>
         ${Ex.tabelaSimples(['Data', 'Resultado', 'Operador', 'Observação'], d.vistorias.map((v) => [Ex.fmtData(v.data), Ex.badge('vist', v.resultado), esc(v.operador || '—'), esc(v.observacao || '')]), 'Nenhuma vistoria registrada.')}
         <h4>Manutenções</h4>
-        ${Ex.tabelaSimples(['Data', 'Tipo', 'Descrição', 'Custo'], d.manutencoes.map((m) => [Ex.fmtData(m.data), esc(m.tipo), esc(m.descricao || ''), Ex.moeda(m.custo)]), 'Nenhuma manutenção registrada.')}`;
+        ${Ex.tabelaSimples(['Data', 'Tipo', 'Descrição', 'Custo'], d.manutencoes.map((m) => [Ex.fmtData(m.data), esc(m.tipo), esc(m.descricao || ''), Ex.moeda(m.custo)]), 'Nenhuma manutenção registrada.')}
+        ${historico.length ? `<h4>Histórico de alterações (${historico.length})</h4>
+        ${Ex.tabelaSimples(
+          ['Data / Hora', 'Ação', 'Responsável', 'Resumo registrado'],
+          historico.map((h) => [
+            esc(Ex.fmtDataHora(h.criado_em)),
+            esc(h.acao === 'criacao' ? 'Cadastro' : 'Edição'),
+            esc([h.usuario_nome, h.usuario_perfil ? `(${Ex.rotulo('perfil', h.usuario_perfil)})` : '', h.usuario_codigo].filter(Boolean).join(' ')),
+            esc(fmtResumoAlteracao(h.dados_novos_json) || '—'),
+          ]),
+          'Nenhuma alteração registrada.'
+        )}` : ''}`;
+
       const botoes = [];
-      if (comFotos) {
+      if (podeEditar) {
         botoes.push({
-          texto: '+ Adicionar foto', classe: 'btn-primario',
+          texto: 'Editar extintor',
+          classe: 'btn-primario',
+          aoClicar: async (mm) => {
+            mm.fechar();
+            if (typeof opcoes.aoEditar === 'function') {
+              await opcoes.aoEditar(e);
+            } else {
+              await Ex.formExtintor({
+                perfil: 'gerente',
+                extintor: e,
+                diasAlerta: d.dias_alerta,
+                onSalvo: async () => {
+                  Ex.toast('Extintor atualizado.');
+                  if (typeof opcoes.onAtualizado === 'function') await opcoes.onAtualizado();
+                  await Ex.verExtintor(perfil, id, opcoes);
+                },
+              });
+            }
+          },
+        });
+      }
+      if (comFotos && podeAddFoto) {
+        botoes.push({
+          texto: '+ Adicionar foto', classe: podeEditar ? '' : 'btn-primario',
           aoClicar: async (mm) => {
             const ok = await Ex.formFoto({
               titulo: `Foto do extintor ${e.codigo}`,
               destaque: perfil === 'operador',
               salvar: (v, imagem) => Ex.api(`/${perfil}/extintores/${id}/fotos`, { method: 'POST', body: { imagem, descricao: v.descricao } }),
             });
-            if (ok) { Ex.toast('Foto enviada.'); mm.fechar(); Ex.verExtintor(perfil, id); }
+            if (ok) { Ex.toast('Foto enviada.'); mm.fechar(); Ex.verExtintor(perfil, id, opcoes); }
           },
         });
       }
@@ -676,7 +951,7 @@
         if (ex) {
           const x = fotos[Number(ex.dataset.excluirFoto)];
           if (!(await Ex.confirmar('Excluir esta foto?', { textoOk: 'Excluir', perigo: true }))) return;
-          try { await Ex.api(`/${perfil}/fotos/${x.id}`, { method: 'DELETE' }); Ex.toast('Foto excluída.'); m.fechar(); Ex.verExtintor(perfil, id); }
+          try { await Ex.api(`/${perfil}/fotos/${x.id}`, { method: 'DELETE' }); Ex.toast('Foto excluída.'); m.fechar(); Ex.verExtintor(perfil, id, opcoes); }
           catch (err) { Ex.toast(err.message, true); }
         }
       });
@@ -691,7 +966,7 @@
           <div><span>E-mail</span>${esc(c.email || '—')}</div><div><span>Complemento</span>${esc(c.complemento || '—')}</div>
           <div style="grid-column:1/-1"><span>Endereço fixo</span>${esc(c.endereco_texto || '—')}${c.endereco_texto ? `  ${Ex.linksRota(c.endereco_texto, { waze: perfil !== 'motorista' })}` : ''}</div></div>
         <h4>Extintores (${d.extintores.length})</h4>
-        ${Ex.tabelaSimples(['Código', 'Tipo', 'Status', 'Próx. vistoria'], d.extintores.map((e) => [esc(e.codigo), esc(e.tipo), Ex.badge('ext', e.status), Ex.fmtData(e.proxima_vistoria)]), 'Nenhum extintor cadastrado.')}
+        ${Ex.tabelaSimples(['Código', 'Tipo', 'Status', 'Vencimento', 'Próx. vistoria'], d.extintores.map((e) => [esc(e.codigo), esc(e.tipo), Ex.badge('ext', e.status), Ex.fmtData(e.data_vencimento || e.proxima_vistoria) || '—', Ex.fmtData(e.proxima_vistoria) || '—']), 'Nenhum extintor cadastrado.')}
         <h4>Últimas ordens de serviço</h4>
         ${Ex.tabelaSimples(['Nº OS', 'Tipo', 'Status', 'Data'], d.ordens.map((o) => [esc(o.numero), esc(o.tipo), Ex.badge('os', o.status), Ex.fmtData(o.data)]), 'Nenhuma ordem de serviço.')}`;
       Ex.modal({ titulo: c.nome, corpo, largo: true, botoes: [{ texto: 'Fechar', aoClicar: (m) => m.fechar() }] });
@@ -699,15 +974,68 @@
   };
 
   /* ---------- exportar / imprimir ---------- */
+  function baixarBlob(nomeArquivo, conteudo, mime) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([conteudo], { type: mime }));
+    a.download = nomeArquivo;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+  }
+
   Ex.csv = (nomeArquivo, colunas, linhas) => {
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const txt = '﻿' + [colunas, ...linhas].map((l) => l.map(q).join(';')).join('\r\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
-    a.download = nomeArquivo;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    const txt = '\uFEFF' + [colunas, ...linhas].map((l) => l.map(q).join(';')).join('\r\n');
+    baixarBlob(nomeArquivo, txt, 'text/csv;charset=utf-8');
   };
+
+  Ex.exportarExcel = (nomeArquivo, titulo, colunas, linhas) => {
+    const nomeFinal = /\.xls$/i.test(nomeArquivo) ? nomeArquivo : `${nomeArquivo}.xls`;
+    const cab = colunas.map((c) => `<th style="background:#f1f4f7;border:1px solid #9aa5b4;padding:6px 8px;font-weight:bold;text-align:left">${esc(c)}</th>`).join('');
+    const corpo = linhas.map((l) => `<tr>${l.map((c) => `<td style="border:1px solid #cfd5dc;padding:5px 8px;mso-number-format:'\\@'">${esc(c ?? '')}</td>`).join('')}</tr>`).join('');
+    const doc = `<!doctype html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" lang="pt-BR">
+<head><meta charset="utf-8"><title>${esc(titulo)}</title></head>
+<body>
+  <h2 style="font-family:Arial,sans-serif;color:#b42318;margin:0 0 6px">Extinsul Extintores Ltda.</h2>
+  <h3 style="font-family:Arial,sans-serif;color:#172033;margin:0 0 10px">${esc(titulo)}</h3>
+  <table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:11pt">
+    <thead><tr>${cab}</tr></thead>
+    <tbody>${corpo}</tbody>
+  </table>
+</body>
+</html>`;
+    baixarBlob(nomeFinal, '\uFEFF' + doc, 'application/vnd.ms-excel;charset=utf-8');
+  };
+
+  Ex.exportarWord = (nomeArquivo, titulo, subtituloHtml, colunas, linhas) => {
+    const nomeFinal = /\.doc$/i.test(nomeArquivo) ? nomeArquivo : `${nomeArquivo}.doc`;
+    const cab = colunas.map((c) => `<th style="background:#f1f4f7;border:1px solid #8a94a6;padding:6px 8px;font-size:10pt;text-align:left">${esc(c)}</th>`).join('');
+    const corpo = linhas.map((l) => `<tr>${l.map((c) => `<td style="border:1px solid #c5ccd6;padding:5px 8px;font-size:10pt">${esc(c ?? '')}</td>`).join('')}</tr>`).join('');
+    const doc = `<!doctype html>
+<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="pt-BR">
+<head><meta charset="utf-8"><title>${esc(titulo)}</title>
+<style>
+  @page { size: A4; margin: 18mm; }
+  body { font-family: Arial, Helvetica, sans-serif; color: #172033; font-size: 10.5pt; }
+  h1 { font-size: 16pt; color: #b42318; margin: 0 0 4pt; }
+  h2 { font-size: 13pt; color: #172033; margin: 0 0 8pt; }
+  .sub { font-size: 9.5pt; color: #475467; margin-bottom: 10pt; }
+  table { width: 100%; border-collapse: collapse; }
+</style>
+</head>
+<body>
+  <h1>Extinsul Extintores Ltda.</h1>
+  <h2>${esc(titulo)}</h2>
+  ${subtituloHtml ? `<div class="sub">${subtituloHtml}</div>` : ''}
+  <table><thead><tr>${cab}</tr></thead><tbody>${corpo}</tbody></table>
+  <p style="margin-top:14pt;font-size:9pt;color:#667085">Emitido em ${esc(Ex.fmtData(Ex.hoje()))}</p>
+</body>
+</html>`;
+    baixarBlob(nomeFinal, '\uFEFF' + doc, 'application/msword;charset=utf-8');
+  };
+
   Ex.imprimir = (titulo, html) => {
     const f = document.createElement('iframe');
     f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
@@ -725,6 +1053,42 @@
     setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 250);
   };
 
+  Ex.imprimirA4 = (titulo, empresaNome, htmlCorpo) => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(f);
+    const d = f.contentWindow.document;
+    d.open();
+    d.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>
+      @page { size: A4 portrait; margin: 14mm; }
+      body { font-family: Arial, Helvetica, sans-serif; color: #172033; font-size: 11px; margin: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .a4-cab { border-bottom: 2px solid #b42318; padding-bottom: 8px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+      .a4-cab h1 { font-size: 18px; color: #b42318; margin: 0 0 3px; }
+      .a4-cab h2 { font-size: 13px; color: #172033; margin: 0; font-weight: 600; }
+      .a4-meta { font-size: 10px; color: #475467; text-align: right; }
+      .a4-resumo { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+      .a4-resumo span { border: 1px solid #d0d5dd; border-radius: 4px; padding: 4px 8px; background: #f9fafb; font-size: 10.5px; }
+      table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+      th, td { border: 1px solid #b8c2cc; padding: 5px 7px; text-align: left; font-size: 10.5px; }
+      th { background: #f1f4f7; color: #172033; font-weight: 700; }
+      tr { page-break-inside: avoid; }
+      thead { display: table-header-group; }
+      .a4-rod { margin-top: 14px; font-size: 10px; color: #667085; display: flex; justify-content: space-between; }
+    </style></head><body>
+      <div class="a4-cab">
+        <div>
+          <h1>${esc(empresaNome || 'Extinsul Extintores Ltda.')}</h1>
+          <h2>${esc(titulo)}</h2>
+        </div>
+        <div class="a4-meta">Documento A4<br>Emitido em ${esc(Ex.fmtData(Ex.hoje()))}</div>
+      </div>
+      ${htmlCorpo}
+      <div class="a4-rod"><span>${esc(empresaNome || 'Extinsul Extintores Ltda.')}</span><span>Página gerada pelo sistema</span></div>
+    </body></html>`);
+    d.close();
+    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 2000); }, 250);
+  };
+
   /* ---------- casca das páginas por perfil ---------- */
   /*
    * Ex.app({ perfil, paginas:{ nome: async (container, ctx) => {} }, padrao })
@@ -734,8 +1098,6 @@
     const sessao = Ex.sessao();
     if (!sessao || !sessao.token) { Ex.irLogin(); return; }
     if (sessao.perfil !== perfil) { Ex.irPainel(sessao.perfil); return; }
-    // confirma no servidor que a sessão ainda vale (e o perfil não mudou)
-    Ex.api('/eu').then((d) => { if (d.usuario.perfil !== perfil) Ex.irPainel(d.usuario.perfil); }).catch(() => {});
 
     const primeiro = sessao.nome.split(' ')[0];
     document.querySelectorAll('.nomeUsuario').forEach((e) => { e.textContent = sessao.nome; });
@@ -746,6 +1108,33 @@
 
     const alvo = document.getElementById('pagina');
     const itens = [...document.querySelectorAll('.menu li[data-pagina]')];
+
+    Ex.aplicarVisibilidadeMenu = () => {
+      if (perfil !== 'gerente') return;
+      itens.forEach((li) => {
+        const pg = li.dataset.pagina;
+        if (pg === 'extintores' || pg === 'calendario') li.hidden = !Ex.temPermissao('mod_extintores');
+        else if (pg === 'pecas') li.hidden = !Ex.temPermissao('mod_pecas');
+        else if (pg === 'relatorios') li.hidden = !Ex.temPermissao('ver_exportar_relatorios');
+        else if (pg === 'funcionarios') li.hidden = !Ex.ehMaster() && !Ex.temPermissao('editar_funcionarios');
+      });
+    };
+    Ex.aplicarVisibilidadeMenu();
+
+    // confirma no servidor que a sessão ainda vale e sincroniza permissões atualizadas
+    Ex.api('/eu').then((d) => {
+      if (d.usuario.perfil !== perfil) {
+        Ex.irPainel(d.usuario.perfil);
+        return;
+      }
+      const lembrar = Boolean(localStorage.getItem(CHAVE));
+      const atualizada = { ...Ex.sessao(), ...d.usuario };
+      Ex.salvarSessao(atualizada, lembrar);
+      document.querySelectorAll('.nomeUsuario').forEach((e) => { e.textContent = atualizada.nome; });
+      Ex.aplicarVisibilidadeMenu();
+      window.dispatchEvent(new CustomEvent('ex:sessao-atualizada', { detail: atualizada }));
+    }).catch(() => {});
+
     // menu hambúrguer: abre/fecha e fecha ao escolher uma opção
     const menu = document.querySelector('.menu'), barra = document.querySelector('.barra');
     const fundo = document.createElement('div'); fundo.className = 'menu-fundo'; document.body.appendChild(fundo);
@@ -782,7 +1171,7 @@
       window.scrollTo(0, 0);
       Ex.telaCarregando.mostrar('Carregando');
       try {
-        await paginas[nome](cont, { sessao, perfil, query, api: Ex.apiDe(perfil) });
+        await paginas[nome](cont, { sessao: Ex.sessao() || sessao, perfil, query, api: Ex.apiDe(perfil) });
         if (token === cargaAtual) cont.classList.add('ex-pagina-entra');
       } catch (e) {
         console.error(e);

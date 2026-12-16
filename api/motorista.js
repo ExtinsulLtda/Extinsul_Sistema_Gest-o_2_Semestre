@@ -75,12 +75,42 @@ async function veiculoDo(userId) {
 /* ================= PAINEL / ROTA ================= */
 r.get('/dashboard', wrap(async (req, res) => {
   const hoje = hojeISO();
-  const itens = await rota(req.user.id, hoje);
-  const concluidasHoje = await contar('SELECT COUNT(*) AS n FROM comprovantes WHERE motorista_id = ? AND data = ?', [req.user.id, hoje]);
+  const [itens, concluidasHoje, veiculo, enviosRs] = await Promise.all([
+    rota(req.user.id, hoje),
+    contar('SELECT COUNT(*) AS n FROM comprovantes WHERE motorista_id = ? AND data = ?', [req.user.id, hoje]),
+    veiculoDo(req.user.id),
+    db.execute({
+      sql: `SELECT ev.id, ev.extintor_id, ev.enviado_por_nome, ev.observacao, ev.enviado_em, ev.lida_em,
+                   e.codigo, e.tipo, e.capacidade, e.local, e.proxima_vistoria, e.data_vencimento,
+                   e.cep, e.endereco, e.numero, e.complemento, e.bairro, e.cidade, e.uf,
+                   c.nome AS cliente, ${U.COLS_END_CLIENTE}
+            FROM extintores_envios_motorista ev
+            JOIN extintores e ON e.id = ev.extintor_id
+            JOIN clientes c ON c.id = e.cliente_id
+            WHERE ev.motorista_id = ?
+            ORDER BY (ev.lida_em IS NULL) DESC, ev.id DESC
+            LIMIT 25`,
+      args: [req.user.id],
+    }),
+  ]);
+  const envios_extintores = linhas(enviosRs).map((row) => U.enderecoExtintor(row));
   res.json({
-    rota: itens, clientes: new Set(itens.map((x) => x.cliente)).size,
-    concluidas_hoje: concluidasHoje, veiculo: await veiculoDo(req.user.id),
+    rota: itens,
+    clientes: new Set(itens.map((x) => x.cliente)).size,
+    concluidas_hoje: concluidasHoje,
+    veiculo,
+    envios_extintores,
   });
+}));
+
+r.put('/extintores-envios/:id/lida', wrap(async (req, res) => {
+  const id = inteiro(req.params.id, { obrig: true, nome: 'Envio', min: 1 });
+  const rUp = await db.execute({
+    sql: 'UPDATE extintores_envios_motorista SET lida_em = COALESCE(lida_em, ?) WHERE id = ? AND motorista_id = ?',
+    args: [U.agoraLocalISO(), id, req.user.id],
+  });
+  if (!rUp.rowsAffected) throw new HttpErro(404, 'Notificação de envio não encontrada.');
+  res.json({ ok: true });
 }));
 r.get('/rota', wrap(async (req, res) => {
   const dia = data(req.query.data, { nome: 'Data' }) || hojeISO();

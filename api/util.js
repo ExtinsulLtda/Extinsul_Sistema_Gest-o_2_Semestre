@@ -29,6 +29,54 @@ function subtrairMesesISO(iso, meses = 1) {
   const novoDia = Math.min(dia, ultimoDia);
   return `${String(novoAno).padStart(4, '0')}-${String(novoMesZero + 1).padStart(2, '0')}-${String(novoDia).padStart(2, '0')}`;
 }
+function adicionarMesesISO(iso, meses = 12) {
+  return subtrairMesesISO(iso, -meses);
+}
+
+const PERMISSOES_CHAVES = Object.freeze([
+  'mod_extintores',
+  'mod_pecas',
+  'cadastrar_extintor',
+  'editar_extintor',
+  'excluir_registros',
+  'editar_clientes',
+  'editar_funcionarios',
+  'ver_exportar_relatorios',
+  'enviar_motorista',
+  'configurar_email',
+]);
+
+function todasPermissoes(valor = true) {
+  const out = {};
+  PERMISSOES_CHAVES.forEach((k) => { out[k] = Boolean(valor); });
+  return out;
+}
+
+function normalizarPermissoes(raw, { perfil = 'gerente', gerente_master = 0, recebeAlertasPecas = null } = {}) {
+  if (perfil !== 'gerente') return todasPermissoes(false);
+  const ehMaster = Number(gerente_master) === 1 || gerente_master === true;
+  let obj = null;
+  if (typeof raw === 'string' && raw.trim()) {
+    try { obj = JSON.parse(raw); } catch { obj = null; }
+  } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    obj = raw;
+  }
+  const base = todasPermissoes(ehMaster && !obj);
+  if (obj) {
+    PERMISSOES_CHAVES.forEach((k) => {
+      if (Object.prototype.hasOwnProperty.call(obj, k)) {
+        base[k] = obj[k] === true || obj[k] === 1 || obj[k] === '1' || obj[k] === 'true';
+      }
+    });
+  } else if (!ehMaster && recebeAlertasPecas !== null && recebeAlertasPecas !== undefined) {
+    base.mod_pecas = Boolean(recebeAlertasPecas);
+  }
+  if (ehMaster) {
+    base.editar_funcionarios = true;
+  }
+  return base;
+}
+
 const linhas = (r) => r.rows.map((x) => ({ ...x }));
 
 // Envolve handlers async: trata erros e responde JSON
@@ -101,6 +149,7 @@ const CONFIG_PADRAO = {
   empresa_email: '',
   dias_alerta: '7',
   intervalo_vistoria_dias: '180',
+  email_mensal_destinatario: '',
 };
 async function getConfig() {
   const r = await db.execute('SELECT chave, valor FROM configuracoes');
@@ -112,7 +161,7 @@ async function getConfig() {
 // Extintor com vistoria vencida passa a "em atraso"
 async function atualizaAtrasos() {
   await db.execute({
-    sql: "UPDATE extintores SET status='em_atraso' WHERE status='em_dia' AND proxima_vistoria IS NOT NULL AND proxima_vistoria < ?",
+    sql: "UPDATE extintores SET status='em_atraso' WHERE status='em_dia' AND COALESCE(data_vencimento, proxima_vistoria) IS NOT NULL AND COALESCE(data_vencimento, proxima_vistoria) < ?",
     args: [hojeISO()],
   });
 }
@@ -160,7 +209,9 @@ function enderecoExtintor(r) {
 const like = (s) => `%${String(s).trim()}%`;
 
 module.exports = {
-  HttpErro, wrap, hojeISO, agoraLocalISO, somaDias, subtrairMesesISO, linhas, texto, inteiro, decimal, data, hora, opcao,
+  HttpErro, wrap, hojeISO, agoraLocalISO, somaDias, subtrairMesesISO, adicionarMesesISO,
+  PERMISSOES_CHAVES, todasPermissoes, normalizarPermissoes,
+  linhas, texto, inteiro, decimal, data, hora, opcao,
   endereco, enderecoTexto, enderecoExtintor, COLS_END_CLIENTE, doCliente, limpaPrefixo,
   paginacao, resposta, getConfig, CONFIG_PADRAO, atualizaAtrasos, like,
 };

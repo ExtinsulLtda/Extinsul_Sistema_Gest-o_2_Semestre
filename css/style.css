@@ -2901,14 +2901,399 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     stroke-linejoin:round;
 }
 
-#gerente .ger-calendario-box{
-    padding:28px 22px;
+#gerente .ger-bloco-turquesa-vivo{ background:#0d9488; border-color:#0f766e; }
+#gerente .ger-bloco-turquesa-vivo:hover{ background:#0f766e; border-color:#115e59; }
+
+/* Badges de envio para motorista (Vermelho / Amarelo / Verde) */
+.ger-envio-pill{
+    display:inline-flex;
+    align-items:center;
+    gap:4px;
+    padding:3px 9px;
+    border-radius:6px;
+    font-size:11.5px;
+    font-weight:700;
+    line-height:1.25;
+    white-space:nowrap;
 }
-#gerente .ger-calendario-aviso{
-    margin-top:8px;
-    font-size:15px;
+.ger-envio-vermelho{
+    background:#fef2f2;
+    color:#b91c1c;
+    border:1px solid #fecaca;
+}
+.ger-envio-amarelo{
+    background:#fffbeb;
+    color:#b45309;
+    border:1px solid #fde68a;
+}
+.ger-envio-verde{
+    background:#ecfdf5;
+    color:#047857;
+    border:1px solid #a7f3d0;
+}
+.ger-envio-barra{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    padding:10px 14px;
+    border:1px solid #d5dae1;
+    border-radius:8px;
+    background:#f8fafc;
 }
 
+/* Sino unificado (Extintores + Peças) */
+.ger-noti-sec{
+    margin-bottom:10px;
+}
+.ger-noti-sec-cab{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    padding:6px 10px;
+    margin-bottom:6px;
+    font-size:12.5px;
+    font-weight:700;
+    color:#1e293b;
+    background:#f1f5f9;
+    border-radius:6px;
+}
+.ger-noti-ext-mes{
+    border-left:4px solid #dc2626 !important;
+    background:#fef2f2 !important;
+}
+.ger-noti-ext-prox{
+    border-left:4px solid #d97706 !important;
+    background:#fffbeb !important;
+}
+
+/* Calendário completo */
+#gerente .cal-layout{
+    display:grid;
+    grid-template-columns:minmax(0, 1fr) 310px;
+    gap:14px;
+    align-items:start;
+}
+#gerente .cal-grade-cab{
+    display:grid;
+    grid-template-columns:repeat(7, minmax(0, 1fr));
+    gap:6px;
+    margin-bottom:6px;
+}
+#gerente .cal-grade-cab div{
+    text-align:center;
+    font-size:12px;
+    font-weight:700;
+    color:#475569;
+    padding:4px 0;
+}
+#gerente .cal-grade{
+    display:grid;
+    grid-template-columns:repeat(7, minmax(0, 1fr));
+    gap:6px;
+}
+#gerente .cal-cel{
+    min-height:94px;
+    border:1px solid #dce2ea;
+    border-radius:8px;
+    background:#ffffff;
+    padding:6px;
+    display:flex;
+    flex-direction:column;
+    align-items:stretch;
+    gap:4px;
+    text-align:left;
+    cursor:pointer;
+    color:#1e293b;
+    transition:border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+#gerente .cal-cel:hover:not(.cal-vazia){
+    border-color:#0b5ed7;
+    box-shadow:0 3px 10px rgba(11, 94, 215, 0.12);
+}
+#gerente .cal-cel.cal-vazia{
+    background:#f8fafc;
+    border-color:#edf1f5;
+    cursor:default;
+}
+#gerente .cal-cel.cal-hoje{
+    border:2px solid #0b5ed7;
+    background:#eff6ff;
+}
+#gerente .cal-cel.cal-com-evento{
+    border-color:#cbd5e1;
+}
+#gerente .cal-dia-num{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:4px;
+    font-size:13px;
+    font-weight:700;
+    color:#0f172a;
+}
+#gerente .cal-tag-anot{
+    font-size:11px;
+    font-weight:700;
+    color:#7c3aed;
+    background:#f5f3ff;
+    border:1px solid #ddd6fe;
+    border-radius:4px;
+    padding:1px 5px;
+}
+#gerente .cal-eventos{
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    overflow:hidden;
+}
+#gerente .cal-ev-chip{
+    display:block;
+    font-size:11px;
+    font-weight:700;
+    padding:2px 5px;
+    border-radius:4px;
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+}
+#gerente .cal-ev-chip.atraso{
+    background:#fee2e2;
+    color:#991b1b;
+}
+#gerente .cal-ev-chip.ok{
+    background:#dbeafe;
+    color:#1e40af;
+}
+#gerente .cal-ev-mais{
+    font-size:11px;
+    font-weight:700;
+    color:#64748b;
+}
+#gerente .cal-lateral{
+    display:flex;
+    flex-direction:column;
+    gap:12px;
+}
+#gerente .cal-aviso-lista{
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+}
+#gerente .cal-aviso-item{
+    width:100%;
+    text-align:left;
+    padding:8px 10px;
+    border:1px solid #e2e8f0;
+    border-radius:7px;
+    background:#f8fafc;
+    cursor:pointer;
+    display:flex;
+    flex-direction:column;
+    gap:2px;
+    font:inherit;
+    color:#1e293b;
+}
+#gerente .cal-aviso-item:hover{
+    border-color:#0b5ed7;
+    background:#eff6ff;
+}
+#gerente .cal-aviso-item strong{
+    font-size:13px;
+    color:#0f172a;
+}
+#gerente .cal-aviso-item span{
+    font-size:12px;
+    color:#475569;
+}
+.cal-dia-lista{
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+}
+.cal-dia-item{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    padding:8px 10px;
+    border:1px solid #e2e8f0;
+    border-radius:7px;
+    background:#f8fafc;
+}
+.cal-anot-card{
+    border:1px solid #e2e8f0;
+    border-radius:8px;
+    padding:10px 12px;
+    margin-bottom:8px;
+    background:#ffffff;
+}
+.cal-anot-topo{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:8px;
+    flex-wrap:wrap;
+    margin-bottom:4px;
+}
+
+/* Relatórios multi-mês */
+.ger-rel-meses{
+    border:1px solid #dce2ea;
+    border-radius:8px;
+    padding:10px 12px;
+    background:#f8fafc;
+    margin-bottom:10px;
+}
+.ger-rel-meses-topo{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:8px;
+}
+.ger-rel-chips{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    margin-top:8px;
+}
+.ger-mes-chip{
+    display:inline-flex;
+    align-items:center;
+    gap:6px;
+    padding:4px 10px;
+    border-radius:6px;
+    border:1px solid #93c5fd;
+    background:#eff6ff;
+    color:#1e40af;
+    font-size:12px;
+    font-weight:700;
+}
+.ger-mes-chip button{
+    background:none;
+    border:none;
+    color:#1e40af;
+    cursor:pointer;
+    font-weight:700;
+    padding:0 2px;
+}
+
+/* Permissões de Funcionários */
+.ger-perm-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(230px, 1fr));
+    gap:8px;
+    margin-top:6px;
+}
+.ger-perm-item{
+    display:flex;
+    align-items:flex-start;
+    gap:8px;
+    padding:8px 10px;
+    border:1px solid #d5dae1;
+    border-radius:7px;
+    background:#f8fafc;
+    font-size:12.5px;
+    font-weight:600 !important;
+    cursor:pointer;
+}
+.ger-perm-item input{
+    width:auto !important;
+    margin-top:2px;
+}
+.ger-perm-master{
+    grid-column:1 / -1;
+    background:#fef2f2;
+    border-color:#fecaca;
+    color:#991b1b;
+}
+
+/* Painel Motorista — Extintores enviados pelo gerente */
+.mot-envios-box{
+    border-left:4px solid #0d9488;
+}
+.mot-envios-lista{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+}
+.mot-envio-card{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:12px;
+    flex-wrap:wrap;
+    padding:12px;
+    border:1px solid #cbd5e1;
+    border-radius:8px;
+    background:#f0fdfa;
+}
+.mot-envio-card.mot-envio-lido{
+    background:#f8fafc;
+    border-color:#e2e8f0;
+    opacity:0.9;
+}
+.mot-envio-corpo{
+    flex:1 1 260px;
+    min-width:0;
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+}
+.mot-envio-topo{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:6px;
+    font-size:14px;
+}
+.mot-envio-cod{
+    display:inline-block;
+    padding:2px 7px;
+    border-radius:5px;
+    background:#0f172a;
+    color:#ffffff;
+    font-size:12px;
+    font-weight:700;
+}
+.mot-envio-meta{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px 12px;
+    font-size:12.5px;
+    color:#334155;
+}
+.mot-envio-end,
+.mot-envio-obs{
+    font-size:12.5px;
+    color:#1e293b;
+}
+.mot-envio-rodape{
+    font-size:11.5px;
+}
+.mot-envio-acoes{
+    display:flex;
+    align-items:center;
+    gap:8px;
+}
+.badge-alerta{
+    display:inline-block;
+    margin-left:6px;
+    padding:2px 8px;
+    border-radius:6px;
+    background:#dc2626;
+    color:#ffffff;
+    font-size:11px;
+    font-weight:700;
+}
+
+@media(max-width:960px){
+    #gerente .cal-layout{
+        grid-template-columns:1fr;
+    }
+}
 @media(max-width:600px){
     #gerente .ger-boas-vindas-data{
         text-align:left;
@@ -2920,6 +3305,21 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     #gerente .ger-nov-foto{
         width:76px;
         height:76px;
+    }
+    #gerente .cal-grade,
+    #gerente .cal-grade-cab{
+        gap:3px;
+    }
+    #gerente .cal-cel{
+        min-height:66px;
+        padding:4px;
+    }
+    #gerente .cal-dia-num{
+        font-size:11.5px;
+    }
+    #gerente .cal-ev-chip{
+        font-size:10px;
+        padding:1px 3px;
     }
 }
 

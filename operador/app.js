@@ -558,96 +558,19 @@
   --------------------------------------------------------- */
   async function extintores(cont, { query }) {
     const op = await api('/opcoes');
-    const procedimentos = op.procedimentos || ['Recarga', 'Teste hidrostático', 'Manutenção', 'Garantia', 'Outros'];
     const diasAlerta = Math.max(1, Number(op.dias_alerta || 7));
 
     async function novo(recarregar) {
-      let sel;
-      const ok = await Ex.formModal({
-        titulo: 'Novo extintor', largo: true,
-        valores: { status: 'em_dia', ...Ex.valoresLocalizacao(null) },
-        aoMontar: (form, m) => {
-          Ex.aoMontarLocalizacao(form, m);
-          sel = Ex.seletorFoto(form, { rotulo: 'Foto do extintor (opcional)', destaque: true });
-          Ex.botaoNovoCliente(form.elements.cliente_id, 'operador');
-
-          const elProx = form.elements.proxima_vistoria;
-          const elStatus = form.elements.status;
-          const boxPrazo = form.querySelector('#op-prazo-resumo-form');
-
-          function atualizarPrazoCalculado({ sincronizarSelect = false } = {}) {
-            const proxima = elProx ? elProx.value.trim() : '';
-            const hoje = Ex.hoje();
-            const limite = Ex.somaDias(diasAlerta, hoje);
-
-            if (sincronizarSelect && elStatus && elStatus.value !== 'inativo' && proxima) {
-              elStatus.value = proxima < hoje ? 'em_atraso' : 'em_dia';
-            }
-            if (!boxPrazo) return;
-
-            let badgeHtml = '';
-            let desc = '';
-            if (elStatus && elStatus.value === 'inativo') {
-              badgeHtml = '<span class="op-ind op-ind-cinza">Inativo</span>';
-              desc = proxima
-                ? `Equipamento inativo. A data registrada (${fmtData(proxima)}) permanece preservada.`
-                : 'Equipamento marcado como inativo.';
-            } else if (proxima) {
-              if (proxima < hoje) {
-                badgeHtml = '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Vencido · Em atraso</span>';
-                desc = `Vistoria vencida em ${fmtData(proxima)}. Calculado automaticamente pela data da próxima vistoria.`;
-              } else if (proxima <= limite) {
-                badgeHtml = '<span class="op-ind op-ind-amarelo"><span class="op-ind-ponto" aria-hidden="true"></span>Próximo do vencimento</span>';
-                desc = `Vence em ${fmtData(proxima)} (alerta de ${diasAlerta} dias). Calculado automaticamente pela data.`;
-              } else {
-                badgeHtml = '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
-                desc = `Prazo regular até ${fmtData(proxima)}. Calculado automaticamente pela data da próxima vistoria.`;
-              }
-            } else if (elStatus && elStatus.value === 'em_atraso') {
-              badgeHtml = '<span class="op-ind op-ind-vermelho"><span class="op-ind-ponto" aria-hidden="true"></span>Em atraso</span>';
-              desc = 'Sem data da próxima vistoria informada; condição registrada sem alterar datas.';
-            } else {
-              badgeHtml = '<span class="op-ind op-ind-verde"><span class="op-ind-ponto" aria-hidden="true"></span>Em dia</span>';
-              desc = 'Informe a data da próxima vistoria para cálculo automático do prazo.';
-            }
-
-            boxPrazo.innerHTML = `
-              <div class="op-prazo-auto-card" role="status" aria-live="polite">
-                <div class="op-prazo-auto-topo">
-                  <span class="op-prazo-auto-rotulo">Situação calculada do prazo</span>
-                  ${badgeHtml}
-                </div>
-                <p class="op-prazo-auto-desc">${esc(desc)}</p>
-              </div>`;
-          }
-
-          if (elProx) {
-            elProx.addEventListener('input', () => atualizarPrazoCalculado({ sincronizarSelect: true }));
-            elProx.addEventListener('change', () => atualizarPrazoCalculado({ sincronizarSelect: true }));
-          }
-          if (elStatus) {
-            elStatus.addEventListener('change', () => atualizarPrazoCalculado({ sincronizarSelect: false }));
-          }
-          atualizarPrazoCalculado({ sincronizarSelect: true });
+      await Ex.formExtintor({
+        perfil: 'operador',
+        op,
+        diasAlerta,
+        api,
+        onSalvo: () => {
+          Ex.toast('Extintor cadastrado.');
+          recarregar();
         },
-        campos: [
-          { nome: 'codigo', rotulo: 'Código', max: 20, maiusculas: true, placeholder: 'Automático', ajuda: 'Em branco = gera EXT-### automaticamente.' },
-          { nome: 'cliente_id', rotulo: 'Cliente', tipo: 'select', obrig: true, opcoes: op.clientes.map((c) => ({ v: c.id, t: c.nome })) },
-          { nome: 'tipo', rotulo: 'Tipo', tipo: 'select', obrig: true, opcoes: Ex.TIPOS_EXT },
-          { nome: 'capacidade', rotulo: 'Capacidade', max: 30, placeholder: 'Ex.: 6 kg' },
-          { tipo: 'secao', rotulo: 'Informações de Vistoria e Empresa', ajuda: 'Registre dados da última vistoria quando realizada por outra empresa (não confundir com o cliente proprietário).' },
-          { nome: 'empresa_ultima_vistoria', rotulo: 'Empresa responsável pela última vistoria', max: 120, placeholder: 'Nome da empresa vistoriadora (opcional)', largura: 'cheio' },
-          { nome: 'data_ultima_vistoria', rotulo: 'Data da última vistoria', tipo: 'date' },
-          { nome: 'proxima_vistoria', rotulo: 'Data da próxima vistoria', tipo: 'date' },
-          { tipo: 'secao', rotulo: 'Informações de Status', ajuda: 'Procedimento do serviço e situação do prazo são informações independentes.' },
-          { nome: 'situacao_procedimento', rotulo: 'Situação do serviço ou procedimento', tipo: 'select', vazio: 'Nenhum procedimento', opcoes: procedimentos.map((t) => ({ v: t, t })), ajuda: 'Ex.: Recarga, Teste hidrostático, Manutenção, Garantia ou Outros.' },
-          { nome: 'status', rotulo: 'Situação do prazo', tipo: 'select', obrig: true, opcoes: [{ v: 'em_dia', t: 'Ativo · calculado pela data (Em dia / Próximo)' }, { v: 'em_atraso', t: 'Em atraso / Vencido' }, { v: 'inativo', t: 'Inativo' }], ajuda: 'Calculado pela data da próxima vistoria sem alterar a data registrada.' },
-          { tipo: 'bloco', id: 'op-prazo-resumo-form', html: '' },
-          ...Ex.camposLocalizacao(),
-        ],
-        salvar: (v) => api('/extintores', { method: 'POST', body: { ...v, imagem: sel.obter() || undefined } }),
       });
-      if (ok) { Ex.toast('Extintor cadastrado.'); recarregar(); }
     }
     const lista = Ex.lista(cont, {
       botoes: [{ texto: '+ Novo extintor', classe: 'btn-verde', aoClicar: (c) => novo(c.recarregar) }],

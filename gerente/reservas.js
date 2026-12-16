@@ -15,7 +15,12 @@
   /* ---------------------------------------------------------
      1. CONSTANTES E UTILITÁRIOS
   --------------------------------------------------------- */
-  const MOTIVOS = Object.freeze({ E: 'Estragado', V: 'Vencido' });
+  const MOTIVOS = Object.freeze({
+    E: 'Estragado',
+    V: 'Vencido',
+    P: 'Extintor com problema',
+    O: 'Outro',
+  });
   const MOVIMENTACOES = Object.freeze(['Vai', 'Retornou']);
   const MAX_LINHAS = 100;
   const MAX_DIGITOS = 9;
@@ -50,6 +55,7 @@
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const exTem = (fn) => typeof Ex !== 'undefined' && Ex && typeof Ex[fn] === 'function';
+  const podeExcluir = () => (exTem('temPermissao') ? Ex.temPermissao('excluir_registros') : true);
   const avisar = (msg, erro) => (exTem('toast') ? Ex.toast(msg, !!erro) : raiz.alert && raiz.alert(msg));
   const confirmar = (msg, opcoes) => (exTem('confirmar')
     ? Ex.confirmar(msg, opcoes)
@@ -67,14 +73,29 @@
      3a. CLASSE Reserva — uma linha da tabela
   --------------------------------------------------------- */
   class Reserva {
-    constructor({ numero = null, motivo = null, movimentacao = null, cliente_id = null, clienteId = null, cliente = null } = {}) {
+    constructor({
+      numero = null,
+      codigo_reserva = null,
+      codigoReserva = null,
+      motivo = null,
+      motivo_texto = null,
+      motivoTexto = null,
+      movimentacao = null,
+      cliente_id = null,
+      clienteId = null,
+      cliente = null,
+    } = {}) {
       this.numero = null;
+      this.codigoReserva = null;
       this.motivo = null;
+      this.motivoTexto = null;
       this.movimentacao = null;
       this.clienteId = null;
       this.cliente = null;
       this.definirNumero(numero);
+      this.definirCodigoReserva(codigoReserva !== null && codigoReserva !== undefined ? codigoReserva : codigo_reserva);
       this.definirMotivo(motivo);
+      this.definirMotivoTexto(motivoTexto !== null && motivoTexto !== undefined ? motivoTexto : motivo_texto);
       this.definirMovimentacao(movimentacao);
       this.definirCliente(clienteId !== null && clienteId !== undefined ? clienteId : cliente_id, cliente);
     }
@@ -96,6 +117,17 @@
 
     definirNumero(valor) { this.numero = Reserva.converterNumero(valor); return this; }
 
+    definirCodigoReserva(valor) {
+      if (valor === null || valor === undefined || String(valor).trim() === '') {
+        this.codigoReserva = null;
+      } else {
+        const s = String(valor).trim().toUpperCase();
+        if (s.length > 40) throw new Error('O código da reserva pode ter no máximo 40 caracteres.');
+        this.codigoReserva = s;
+      }
+      return this;
+    }
+
     validarNumero() {
       if (this.numero === null) return null;
       if (!Number.isInteger(this.numero) || this.numero < 0) return 'Número de reserva inválido.';
@@ -103,9 +135,27 @@
     }
 
     definirMotivo(valor) {
-      if (valor === null || valor === undefined || valor === '') this.motivo = null;
-      else if (typeof valor === 'string' && Object.prototype.hasOwnProperty.call(MOTIVOS, valor)) this.motivo = valor;
-      else throw new Error('Motivo inválido: use somente E (Estragado), V (Vencido) ou deixe vazio.');
+      if (valor === null || valor === undefined || String(valor).trim() === '') {
+        this.motivo = null;
+        this.motivoTexto = null;
+      } else {
+        const v = String(valor).trim().toUpperCase();
+        if (Object.prototype.hasOwnProperty.call(MOTIVOS, v)) {
+          this.motivo = v;
+          if (v !== 'O') this.motivoTexto = null;
+        } else {
+          throw new Error('Motivo inválido: use E (Estragado), V (Vencido), P (Extintor com problema), O (Outro) ou deixe vazio.');
+        }
+      }
+      return this;
+    }
+
+    definirMotivoTexto(valor) {
+      if (this.motivo !== 'O' || valor === null || valor === undefined || String(valor).trim() === '') {
+        this.motivoTexto = null;
+      } else {
+        this.motivoTexto = String(valor).trim().slice(0, 150);
+      }
       return this;
     }
 
@@ -129,19 +179,24 @@
       return this;
     }
 
-    limparMotivo() { this.motivo = null; return this; }
+    limparMotivo() { this.motivo = null; this.motivoTexto = null; return this; }
     limparMovimentacao() { this.movimentacao = null; return this; }
 
-    estaVazia() { return this.numero === null && !this.motivo && !this.movimentacao && !this.clienteId; }
-    estaIncompleta() { return this.numero === null && !this.estaVazia(); }
+    estaVazia() {
+      return this.numero === null && !this.codigoReserva && !this.motivo && !this.movimentacao && !this.clienteId;
+    }
+    estaIncompleta() { return this.numero === null && !this.codigoReserva && !this.estaVazia(); }
 
     toJSON() {
-      return {
+      const out = {
         numero: this.numero,
         motivo: this.motivo,
         movimentacao: this.movimentacao,
         cliente_id: this.clienteId,
       };
+      if (this.codigoReserva) out.codigo_reserva = this.codigoReserva;
+      if (this.motivo === 'O' && this.motivoTexto) out.motivo_texto = this.motivoTexto;
+      return out;
     }
   }
 
@@ -163,6 +218,7 @@
     .rsv-doc thead{display:table-header-group}
     .rsv-doc .m,.rsv-doc .v{display:inline-block;min-width:26px;padding:1px 8px;border-radius:10px;font-weight:700;font-size:12px}
     .rsv-doc .mE{background:#fee4e2;color:#b42318}.rsv-doc .mV{background:#ffead5;color:#b54708}
+    .rsv-doc .mP{background:#fef0c7;color:#93370d}.rsv-doc .mO{background:#ede9fe;color:#5b21b6}
     .rsv-doc .vVai{background:#dbeafe;color:#1d4ed8}.rsv-doc .vRetornou{background:#d1fadf;color:#067647}
     .rsv-doc .leg{margin-top:10px;font-size:11px;color:#475467}
   </style>`;
@@ -218,13 +274,21 @@
       if (!r) throw new Error('Linha não encontrada.');
       const teste = new Reserva(r.toJSON());
       if ('numero' in campos) teste.definirNumero(campos.numero);
+      if ('codigo_reserva' in campos || 'codigoReserva' in campos) {
+        teste.definirCodigoReserva('codigoReserva' in campos ? campos.codigoReserva : campos.codigo_reserva);
+      }
       if ('motivo' in campos) teste.definirMotivo(campos.motivo);
+      if ('motivo_texto' in campos || 'motivoTexto' in campos) {
+        teste.definirMotivoTexto('motivoTexto' in campos ? campos.motivoTexto : campos.motivo_texto);
+      }
       if ('movimentacao' in campos) teste.definirMovimentacao(campos.movimentacao);
       if ('cliente_id' in campos || 'clienteId' in campos) {
         teste.definirCliente('clienteId' in campos ? campos.clienteId : campos.cliente_id, campos.cliente);
       }
       r.numero = teste.numero;
+      r.codigoReserva = teste.codigoReserva;
       r.motivo = teste.motivo;
+      r.motivoTexto = teste.motivoTexto;
       r.movimentacao = teste.movimentacao;
       r.clienteId = teste.clienteId;
       r.cliente = teste.cliente;
@@ -267,19 +331,34 @@
       if (this.nome.length > MAX_NOME) erros.push({ indice: null, mensagem: `O nome pode ter no máximo ${MAX_NOME} caracteres.` });
       if (this.reservas.length > MAX_LINHAS) erros.push({ indice: null, mensagem: `A tabela pode ter no máximo ${MAX_LINHAS} linhas.` });
       const vistos = new Map();
+      const codigosVistos = new Map();
       this.reservas.forEach((r, i) => {
         const msgNum = r.validarNumero();
         if (msgNum) erros.push({ indice: i, mensagem: `Linha ${i + 1}: ${msgNum}` });
-        else if (r.estaIncompleta()) erros.push({ indice: i, mensagem: `Linha ${i + 1}: informe o número da reserva (ou limpe a linha).` });
+        else if (r.estaIncompleta()) erros.push({ indice: i, mensagem: `Linha ${i + 1}: informe o número ou código da reserva (ou limpe a linha).` });
         else if (r.numero !== null) {
           if (vistos.has(r.numero)) erros.push({ indice: i, mensagem: `Linha ${i + 1}: a reserva ${r.numero} já aparece na linha ${vistos.get(r.numero) + 1}.` });
           else vistos.set(r.numero, i);
+        }
+        if (r.codigoReserva) {
+          if (codigosVistos.has(r.codigoReserva)) erros.push({ indice: i, mensagem: `Linha ${i + 1}: o código ${r.codigoReserva} já aparece na linha ${codigosVistos.get(r.codigoReserva) + 1}.` });
+          else codigosVistos.set(r.codigoReserva, i);
         }
       });
       return erros;
     }
 
     salvarTabela() {
+      // Para linhas preenchidas apenas com código (sem número), gera o próximo inteiro livre para persistência no SQLite
+      const usados = new Set(this.reservas.filter((r) => r.numero !== null).map((r) => r.numero));
+      let proxNum = 1;
+      this.reservas.forEach((r) => {
+        if (!r.estaVazia() && r.numero === null && r.codigoReserva) {
+          while (usados.has(proxNum)) proxNum += 1;
+          r.numero = proxNum;
+          usados.add(proxNum);
+        }
+      });
       const erros = this.validarTabela();
       if (erros.length) { const e = new Error(erros[0].mensagem); e.erros = erros; throw e; }
       this.reservas = this.reservas.filter((r) => !r.estaVazia());
@@ -289,13 +368,37 @@
     }
 
     contagens() {
-      if (this._resumo && this.reservas.length === 0) return this._resumo;
+      if (this._resumo && this.reservas.length === 0) {
+        return {
+          reservas: Number(this._resumo.reservas || 0),
+          indo: Number(this._resumo.indo || 0),
+          retornados: Number(this._resumo.retornados || 0),
+          estragados: Number(this._resumo.estragados || 0),
+          vencidos: Number(this._resumo.vencidos || 0),
+        };
+      }
       return {
-        reservas: this.reservas.filter((r) => r.numero !== null).length,
+        reservas: this.reservas.filter((r) => r.numero !== null || Boolean(r.codigoReserva)).length,
         indo: this.reservas.filter((r) => r.movimentacao === 'Vai').length,
         retornados: this.reservas.filter((r) => r.movimentacao === 'Retornou').length,
         estragados: this.reservas.filter((r) => r.motivo === 'E').length,
         vencidos: this.reservas.filter((r) => r.motivo === 'V').length,
+      };
+    }
+
+    contagensDetalhadas() {
+      const base = this.contagens();
+      if (this._resumo && this.reservas.length === 0) {
+        return {
+          ...base,
+          com_problema: Number(this._resumo.com_problema || 0),
+          outros: Number(this._resumo.outros || 0),
+        };
+      }
+      return {
+        ...base,
+        com_problema: this.reservas.filter((r) => r.motivo === 'P').length,
+        outros: this.reservas.filter((r) => r.motivo === 'O').length,
       };
     }
 
@@ -314,17 +417,38 @@
       });
     }
 
+    exportarDados() {
+      const colunas = ['Nº', 'Código', 'Reserva', 'Motivo', 'Descrição do motivo', 'Movimentação', 'Cliente'];
+      const linhas = this.reservas.map((r, i) => [
+        i + 1,
+        r.codigoReserva || '',
+        r.numero === null ? '' : r.numero,
+        r.motivo ? `${r.motivo} — ${MOTIVOS[r.motivo] || r.motivo}` : '',
+        r.motivo === 'O' ? (r.motivoTexto || '') : '',
+        r.movimentacao || '',
+        r.cliente || (r.clienteId ? `#${r.clienteId}` : ''),
+      ]);
+      return { colunas, linhas };
+    }
+
     gerarDocumento(agora = new Date()) {
       const g = partesData(agora);
-      const c = this.contagens();
+      const c = this.contagensDetalhadas();
       const temCliente = this.reservas.some((r) => r.cliente || r.clienteId);
-      const cols = temCliente ? 5 : 4;
+      const temCodigo = this.reservas.some((r) => r.codigoReserva);
+      const cols = 4 + (temCodigo ? 1 : 0) + (temCliente ? 1 : 0);
       const linhas = this.reservas.length
-        ? this.reservas.map((r, i) => `<tr><td>${i + 1}</td>
-            <td>${r.motivo ? `<span class="m m${r.motivo}">${r.motivo}</span>` : ''}</td>
+        ? this.reservas.map((r, i) => {
+          const mot = r.motivo
+            ? `<span class="m m${r.motivo}">${r.motivo}</span>${r.motivo === 'O' && r.motivoTexto ? `<div style="font-size:11px;color:#475467;margin-top:2px">${esc(r.motivoTexto)}</div>` : ''}`
+            : '';
+          return `<tr><td>${i + 1}</td>
+            ${temCodigo ? `<td><strong>${esc(r.codigoReserva || '—')}</strong></td>` : ''}
+            <td>${mot}</td>
             <td><strong>${r.numero === null ? '' : r.numero}</strong></td>
             <td>${r.movimentacao ? `<span class="v v${r.movimentacao}">${esc(r.movimentacao)}</span>` : ''}</td>
-            ${temCliente ? `<td class="cli">${esc(r.cliente || (r.clienteId ? `#${r.clienteId}` : '—'))}</td>` : ''}</tr>`).join('')
+            ${temCliente ? `<td class="cli">${esc(r.cliente || (r.clienteId ? `#${r.clienteId}` : '—'))}</td>` : ''}</tr>`;
+        }).join('')
         : `<tr><td colspan="${cols}">Nenhuma reserva cadastrada.</td></tr>`;
       return `${DOC_CSS}<div class="rsv-doc">
         <h1>Extinsul Extintores</h1>
@@ -339,10 +463,12 @@
           <span><strong>Retornadas:</strong> ${c.retornados}</span>
           <span><strong>Estragadas (E):</strong> ${c.estragados}</span>
           <span><strong>Vencidas (V):</strong> ${c.vencidos}</span>
+          ${c.com_problema ? `<span><strong>Com problema (P):</strong> ${c.com_problema}</span>` : ''}
+          ${c.outros ? `<span><strong>Outros (O):</strong> ${c.outros}</span>` : ''}
         </div>
-        <table><thead><tr><th style="width:44px">Nº</th><th>MOTIVO</th><th>RESERVA</th><th>VAI / RETORNARAM</th>${temCliente ? '<th>CLIENTE</th>' : ''}</tr></thead>
+        <table><thead><tr><th style="width:44px">Nº</th>${temCodigo ? '<th>CÓDIGO</th>' : ''}<th>MOTIVO</th><th>RESERVA</th><th>VAI / RETORNARAM</th>${temCliente ? '<th>CLIENTE</th>' : ''}</tr></thead>
         <tbody>${linhas}</tbody></table>
-        <div class="leg">E = Estragado &nbsp;·&nbsp; V = Vencido</div></div>`;
+        <div class="leg">E = Estragado &nbsp;·&nbsp; V = Vencido &nbsp;·&nbsp; P = Extintor com problema &nbsp;·&nbsp; O = Outro</div></div>`;
     }
 
     toJSON() {
@@ -398,6 +524,8 @@
           retornados: Number(t.retornados || 0),
           estragados: Number(t.estragados || 0),
           vencidos: Number(t.vencidos || 0),
+          com_problema: Number(t.com_problema || 0),
+          outros: Number(t.outros || 0),
         },
       }));
     }
@@ -432,6 +560,17 @@
       return true;
     }
 
+    async listarCodigos() {
+      this._exigirAdmin();
+      const d = await this._api()('/reservas-codigos');
+      return d.itens || [];
+    }
+
+    async criarCodigo(dados) {
+      this._exigirAdmin();
+      return this._api()('/reservas-codigos', { method: 'POST', body: dados });
+    }
+
     async listarEmprestimos(params) {
       this._exigirAdmin();
       return this._api()('/reservas-emprestimos', { params });
@@ -457,13 +596,13 @@
   .rsv-tab:hover{border-color:#c32727;color:#c32727}
   .rsv-tab.ativo{background:#c32727;border-color:#c32727;color:#fff}
   .rsv-migracao{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-left:4px solid #c32727}
-  .rsv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin-bottom:16px}
+  .rsv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-bottom:16px}
   .rsv-card{display:flex;flex-direction:column;gap:10px;margin-bottom:0}
   .rsv-card-topo{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
   .rsv-nome{font-size:15px;word-break:break-word}
   .rsv-novo{background:#fff4d6;color:#9a6200;border:1px solid #f5aa16;border-radius:4px;font-size:10.5px;font-weight:700;letter-spacing:.4px;padding:2px 7px;white-space:nowrap}
   .rsv-data{font-size:12px}
-  .rsv-cont{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+  .rsv-cont{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:6px}
   .rsv-cont div{background:#f5f7fa;border-radius:6px;padding:7px 4px;text-align:center}
   .rsv-cont strong{display:block;font-size:18px;color:#172033}
   .rsv-cont span{font-size:10.5px;color:#68778a}
@@ -483,17 +622,20 @@
   .rsv-lote-linha{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:12px}
   .rsv-lote-linha b{min-width:92px;color:#475467}
   .rsv-tabela-wrap{overflow-x:auto;contain:inline-size;max-width:100%;border:1px solid #d5dae1;border-radius:6px;margin:8px 0;background:#fff}
-  .rsv-tabela{width:100%;border-collapse:collapse;min-width:660px}
+  .rsv-tabela{width:100%;border-collapse:collapse;min-width:760px}
   .rsv-tabela th{background:#f0f3f7;font-size:12px;letter-spacing:.5px;text-align:left;padding:8px 10px;white-space:nowrap}
-  .rsv-tabela td{padding:5px 8px;border-top:1px solid #e6e9ee}
+  .rsv-tabela td{padding:5px 8px;border-top:1px solid #e6e9ee;vertical-align:top}
   .rsv-tabela th:first-child,.rsv-tabela td:first-child{width:34px;text-align:center}
   .rsv-tabela .rsv-n{width:34px;color:#68778a;font-size:12px}
   .rsv-tabela input[type=checkbox]{width:auto}
   .rsv-tabela tr.rsv-marcada td{background:#eef5ff}
   .rsv-tabela tr.rsv-erro td{background:#fff1f0}
   .rsv-campo{width:100%;box-sizing:border-box;padding:6px 8px;border:1px solid #d5dae1;border-radius:6px;font:inherit;background:#fff}
+  .rsv-mot-outro{margin-top:5px;font-size:12.5px}
   .rsv-m-E{border-color:#d92d20;color:#b42318;background:#fef3f2;font-weight:600}
   .rsv-m-V{border-color:#f57c00;color:#b54708;background:#fff4e5;font-weight:600}
+  .rsv-m-P{border-color:#d97706;color:#92400e;background:#fef3c7;font-weight:600}
+  .rsv-m-O{border-color:#7c3aed;color:#5b21b6;background:#f5f3ff;font-weight:600}
   .rsv-v-Vai{border-color:#2563eb;color:#1d4ed8;background:#eff6ff;font-weight:600}
   .rsv-v-Retornou{border-color:#16a36d;color:#067647;background:#ecfdf3;font-weight:600}
   .rsv-erros{border:1px solid #fda29b;background:#fef3f2;color:#b42318;border-radius:6px;padding:8px 12px;font-size:13px;margin-top:10px}
@@ -536,13 +678,28 @@
   function imprimirTabela(t) {
     const titulo = `Reservas — ${t.nome}`;
     const html = t.gerarDocumento();
+    if (exTem('imprimirA4')) { Ex.imprimirA4(titulo, html); return; }
     if (exTem('imprimir')) { Ex.imprimir(titulo, html); return; }
-    const w = raiz.open('', '_blank');
-    if (!w) { avisar('O navegador bloqueou a janela de impressão. Permita pop-ups para este site.', true); return; }
-    w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><title>${esc(titulo)}</title></head><body>${html}</body></html>`);
-    w.document.close();
-    w.focus();
-    setTimeout(() => w.print(), 250);
+    avisar('Visualização de impressão indisponível neste ambiente.', true);
+  }
+
+  function exportarTabelaArquivo(t, formato) {
+    const dados = t.exportarDados();
+    const nomeBase = `reservas_${(t.nome || 'tabela').toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+    const info = {
+      titulo: `Reservas — ${t.nome}`,
+      subtitulo: `Tabela criada em ${dataBR(t.dataCriacao)} às ${t.horarioCriacao}`,
+      colunas: dados.colunas,
+      linhas: dados.linhas,
+      nomeArquivo: nomeBase,
+    };
+    if (formato === 'excel' && exTem('exportarExcel')) {
+      Ex.exportarExcel(info);
+    } else if (formato === 'word' && exTem('exportarWord')) {
+      Ex.exportarWord(info);
+    } else {
+      avisar('Exportação indisponível.', true);
+    }
   }
 
   function pedirNome() {
@@ -572,6 +729,53 @@
     });
   }
 
+  function pedirNovoCodigo() {
+    return new Promise((resolve) => {
+      const fundo = document.createElement('div');
+      fundo.className = 'rsv-fundo';
+      fundo.innerHTML = `<form class="rsv-modal" role="dialog" aria-modal="true" aria-labelledby="rsv-c-t">
+        <h3 id="rsv-c-t">Adicionar novo código de reserva</h3>
+        <label for="rsv-c-cod">Código *</label>
+        <input id="rsv-c-cod" maxlength="40" autocomplete="off" placeholder="Ex.: RSV-01 ou EXT-R12">
+        <label for="rsv-c-desc" style="margin-top:10px;display:block">Descrição (opcional)</label>
+        <input id="rsv-c-desc" maxlength="120" autocomplete="off" placeholder="Ex.: PQS 6kg reserva">
+        <div class="form-erro" style="display:none"></div>
+        <div class="rsv-modal-acoes">
+          <button type="button" class="btn" data-x>Cancelar</button>
+          <button class="btn btn-primario" type="submit">Salvar código</button>
+        </div></form>`;
+      document.body.appendChild(fundo);
+      const form = fundo.querySelector('form');
+      const inpCod = fundo.querySelector('#rsv-c-cod');
+      const inpDesc = fundo.querySelector('#rsv-c-desc');
+      const erro = fundo.querySelector('.form-erro');
+      const btnSub = form.querySelector('button[type=submit]');
+      const fechar = (v) => { document.removeEventListener('keydown', teclas); fundo.remove(); resolve(v); };
+      const teclas = (e) => { if (e.key === 'Escape') fechar(null); };
+      document.addEventListener('keydown', teclas);
+      fundo.querySelector('[data-x]').onclick = () => fechar(null);
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        erro.style.display = 'none';
+        const codigo = inpCod.value.trim().toUpperCase();
+        if (!codigo) { erro.textContent = 'Informe o código da reserva.'; erro.style.display = 'block'; inpCod.focus(); return; }
+        btnSub.disabled = true;
+        btnSub.textContent = 'Salvando…';
+        try {
+          const criado = await gerenciador.criarCodigo({ codigo, descricao: inpDesc.value.trim() || null });
+          avisar(`Código ${criado.codigo} adicionado.`);
+          fechar(criado);
+        } catch (err) {
+          btnSub.disabled = false;
+          btnSub.textContent = 'Salvar código';
+          erro.textContent = err.message;
+          erro.style.display = 'block';
+        }
+      });
+      inpCod.focus();
+    });
+  }
+
   function cabecalhoSubAbas(cont, { mostrarBotaoNova = false } = {}) {
     return `
       <div class="titulo">
@@ -598,15 +802,25 @@
   /* ---------- Sub-aba Empréstimos (gerente visualiza todos os empréstimos) ---------- */
   function mostrarEmprestimos(cont) {
     abaAtiva = 'emprestimos';
-    cont.innerHTML = `${cabecalhoSubAbas(cont)}<div id="rsv-emp-lista"></div>`;
+    cont.innerHTML = `${cabecalhoSubAbas(cont)}
+      <div class="barra-acoes" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;margin-bottom:10px">
+        <button type="button" class="btn btn-sm" id="rsv-emp-xls">Exportar Excel (.xls)</button>
+        <button type="button" class="btn btn-sm" id="rsv-emp-doc">Exportar Word (.doc)</button>
+      </div>
+      <div id="rsv-emp-lista"></div>`;
     ligarSubAbas(cont);
+    let ultimosItens = [];
     const area = cont.querySelector('#rsv-emp-lista');
     Ex.lista(area, {
       filtros: [
         { nome: 'q', tipo: 'busca', placeholder: 'Nº da reserva, cliente ou motorista' },
         { nome: 'status', tipo: 'select', opcoes: [{ v: 'aberto', t: 'Em aberto' }, { v: 'devolvido', t: 'Devolvido' }], todos: 'Todas as situações' },
       ],
-      carregar: (p) => gerenciador.listarEmprestimos(p),
+      carregar: async (p) => {
+        const resp = await gerenciador.listarEmprestimos(p);
+        ultimosItens = resp.itens || [];
+        return resp;
+      },
       vazio: 'Nenhum empréstimo de reserva registrado.',
       colunas: [
         { t: 'Nº Reserva', f: (l) => `<strong>${esc(l.numero_reserva)}</strong>` },
@@ -623,7 +837,7 @@
       ],
       acoes: (l) => [
         ...(l.devolvido_em ? [] : [{ rotulo: 'Registrar devolução', acao: 'devolver', classe: 'btn-verde' }]),
-        { rotulo: 'Excluir', acao: 'excluir', classe: 'btn-perigo' },
+        ...(podeExcluir() ? [{ rotulo: 'Excluir', acao: 'excluir', classe: 'btn-perigo' }] : []),
       ],
       aoAcao: async (acao, l, c) => {
         if (acao === 'devolver') {
@@ -634,6 +848,7 @@
             c.recarregar();
           } catch (err) { avisar(err.message, true); }
         } else if (acao === 'excluir') {
+          if (!podeExcluir()) { avisar('Você não possui permissão para excluir registros.', true); return; }
           if (!(await confirmar(`Excluir o registro do empréstimo da reserva ${l.numero_reserva}? Isso não pode ser desfeito.`, { textoOk: 'Excluir', perigo: true }))) return;
           try {
             await gerenciador.excluirEmprestimo(l.id);
@@ -643,6 +858,27 @@
         }
       },
     });
+    const exportEmp = (tipo) => {
+      if (!ultimosItens.length) { avisar('Não há empréstimos para exportar.', true); return; }
+      const info = {
+        titulo: 'Empréstimos de Reservas',
+        subtitulo: 'Registros de empréstimos e devoluções pelos motoristas',
+        colunas: ['Nº Reserva', 'Cliente', 'Motorista', 'Emprestado em', 'Devolvido em', 'Situação'],
+        linhas: ultimosItens.map((l) => [
+          l.numero_reserva,
+          `${l.cliente} (#${l.cliente_id})`,
+          l.motorista,
+          dataHoraBR(l.criado_em),
+          l.devolvido_em ? dataHoraBR(l.devolvido_em) : '—',
+          l.devolvido_em ? 'Devolvido' : 'Em aberto',
+        ]),
+        nomeArquivo: 'emprestimos_reservas',
+      };
+      if (tipo === 'excel' && exTem('exportarExcel')) Ex.exportarExcel(info);
+      else if (tipo === 'word' && exTem('exportarWord')) Ex.exportarWord(info);
+    };
+    cont.querySelector('#rsv-emp-xls').onclick = () => exportEmp('excel');
+    cont.querySelector('#rsv-emp-doc').onclick = () => exportEmp('word');
   }
 
   /* ---------- Sub-aba Tabelas: lista ---------- */
@@ -678,8 +914,9 @@
         <button type="button" class="btn btn-sm btn-primario" id="rsv-migrar">Enviar tabelas deste navegador para o banco</button>
       </div>` : '';
 
+    const permitirExcluir = podeExcluir();
     const cartao = (t) => {
-      const c = t.contagens();
+      const c = t.contagensDetalhadas();
       const rotuloNovo = `NOVO · ${dataBR(t.dataCriacao)} ${esc(t.horarioCriacao)}`;
       return `<div class="box rsv-card" data-id="${esc(t.id)}">
         <div class="rsv-card-topo"><strong class="rsv-nome">${esc(t.nome)}</strong>${t.ehRecente() ? `<span class="rsv-novo" title="Tabela criada recentemente">${rotuloNovo}</span>` : ''}</div>
@@ -690,11 +927,15 @@
           <div><strong>${c.retornados}</strong><span>Retornados</span></div>
           <div><strong>${c.estragados}</strong><span>Estragados</span></div>
           <div><strong>${c.vencidos}</strong><span>Vencidos</span></div>
+          ${c.com_problema ? `<div><strong>${c.com_problema}</strong><span>Problema</span></div>` : ''}
+          ${c.outros ? `<div><strong>${c.outros}</strong><span>Outros</span></div>` : ''}
         </div>
         <div class="rsv-acoes">
           <button class="btn btn-primario btn-sm" data-acao="abrir">Abrir / editar</button>
-          <button class="btn btn-sm" data-acao="doc">Gerar documento</button>
-          <button class="btn btn-sm btn-perigo" data-acao="excluir">Excluir</button>
+          <button class="btn btn-sm" data-acao="doc">Documento</button>
+          <button class="btn btn-sm" data-acao="excel">Excel</button>
+          <button class="btn btn-sm" data-acao="word">Word</button>
+          ${permitirExcluir ? '<button class="btn btn-sm btn-perigo" data-acao="excluir">Excluir</button>' : ''}
         </div></div>`;
     };
 
@@ -752,7 +993,13 @@
           const completa = await gerenciador.buscarTabela(id);
           b.disabled = false;
           imprimirTabela(completa);
+        } else if (b.dataset.acao === 'excel' || b.dataset.acao === 'word') {
+          b.disabled = true;
+          const completa = await gerenciador.buscarTabela(id);
+          b.disabled = false;
+          exportarTabelaArquivo(completa, b.dataset.acao);
         } else if (b.dataset.acao === 'excluir') {
+          if (!podeExcluir()) { avisar('Você não possui permissão para excluir registros.', true); return; }
           const qtd = tResumo ? tResumo.contagens().reservas : 0;
           const nomeT = tResumo ? tResumo.nome : `#${id}`;
           if (!(await confirmar(`Excluir a tabela "${nomeT}"? Todas as ${qtd} linhas dela serão apagadas. Isso não pode ser desfeito.`, { textoOk: 'Excluir', perigo: true }))) return;
@@ -774,11 +1021,16 @@
   /* ---------- Editor da tabela (criar / editar) ---------- */
   async function abrirEditor(cont, rasc, ehNova) {
     let clientes = [];
-    try {
-      const op = await apiAtual('/opcoes');
-      clientes = Array.isArray(op.clientes) ? op.clientes : [];
-    } catch {
-      clientes = [];
+    let codigos = [];
+    const [opRes, codRes] = await Promise.allSettled([
+      apiAtual('/opcoes'),
+      gerenciador.listarCodigos(),
+    ]);
+    if (opRes.status === 'fulfilled' && Array.isArray(opRes.value.clientes)) {
+      clientes = opRes.value.clientes;
+    }
+    if (codRes.status === 'fulfilled' && Array.isArray(codRes.value)) {
+      codigos = codRes.value;
     }
 
     const sel = new Set();
@@ -799,6 +1051,7 @@
 
         <div class="rsv-barra">
           <button class="btn" type="button" id="rsv-add">+ Adicionar linha</button>
+          <button class="btn" type="button" id="rsv-novo-cod">+ Adicionar novo código</button>
           <button class="btn btn-perigo" type="button" id="rsv-rem">Remover selecionadas</button>
           <span class="rsv-conta" id="rsv-conta"></span>
         </div>
@@ -815,6 +1068,8 @@
             <div class="rsv-lote-linha"><b>Motivo:</b>
               <button class="btn btn-sm" type="button" data-lote="motivo:E">Aplicar E — Estragado</button>
               <button class="btn btn-sm" type="button" data-lote="motivo:V">Aplicar V — Vencido</button>
+              <button class="btn btn-sm" type="button" data-lote="motivo:P">Aplicar P — Extintor com problema</button>
+              <button class="btn btn-sm" type="button" data-lote="motivo:O">Aplicar O — Outro</button>
               <button class="btn btn-sm" type="button" data-lote="motivo:">Limpar motivo</button></div>
             <div class="rsv-lote-linha"><b>Movimentação:</b>
               <button class="btn btn-sm" type="button" data-lote="mov:Vai">Aplicar Vai</button>
@@ -825,12 +1080,14 @@
         </details>
 
         <div class="rsv-tabela-wrap"><table class="rsv-tabela">
-          <thead><tr><th><input type="checkbox" id="rsv-todas" aria-label="Selecionar todas as linhas"></th><th>#</th><th>MOTIVO</th><th>RESERVA</th><th>VAI / RETORNARAM</th><th>CLIENTE</th><th></th></tr></thead>
+          <thead><tr><th><input type="checkbox" id="rsv-todas" aria-label="Selecionar todas as linhas"></th><th>#</th><th>CÓDIGO</th><th>MOTIVO</th><th>RESERVA</th><th>VAI / RETORNARAM</th><th>CLIENTE</th><th></th></tr></thead>
           <tbody id="rsv-corpo"></tbody></table></div>
 
         <div class="rsv-rodape">
           <button class="btn" type="button" id="rsv-cancelar">Cancelar</button>
           <button class="btn" type="button" id="rsv-doc">Gerar documento</button>
+          <button class="btn" type="button" id="rsv-excel">Exportar Excel</button>
+          <button class="btn" type="button" id="rsv-word">Exportar Word</button>
           <button class="btn btn-primario" type="button" id="rsv-salvar">Salvar tabela</button>
         </div>
       </div>`;
@@ -846,12 +1103,25 @@
       return `<option value="">—</option>${extra}${clientes.map((c) => `<option value="${c.id}"${r.clienteId === c.id ? ' selected' : ''}>${esc(c.nome)}</option>`).join('')}`;
     };
 
+    const opcoesCodigosHTML = (r) => {
+      const temNaLista = r.codigoReserva && codigos.some((c) => c.codigo === r.codigoReserva);
+      const extra = r.codigoReserva && !temNaLista
+        ? `<option value="${esc(r.codigoReserva)}" selected>${esc(r.codigoReserva)}</option>`
+        : '';
+      return `<option value="">—</option>${extra}${codigos.map((c) => `<option value="${esc(c.codigo)}"${r.codigoReserva === c.codigo ? ' selected' : ''}>${esc(c.codigo)}${c.descricao ? ` — ${esc(c.descricao)}` : ''}</option>`).join('')}`;
+    };
+
     const linhaHTML = (r, i) => `<tr data-i="${i}"${sel.has(r) ? ' class="rsv-marcada"' : ''}>
       <td><input type="checkbox" data-campo="sel"${sel.has(r) ? ' checked' : ''} aria-label="Selecionar linha ${i + 1}"></td>
       <td class="rsv-n">${i + 1}</td>
-      <td><select data-campo="motivo" class="rsv-campo${r.motivo ? ' rsv-m-' + r.motivo : ''}" aria-label="Motivo da linha ${i + 1}">
-        <option value="">—</option>
-        ${Object.keys(MOTIVOS).map((k) => `<option value="${k}"${r.motivo === k ? ' selected' : ''}>${k} — ${MOTIVOS[k]}</option>`).join('')}</select></td>
+      <td><select data-campo="codigo" class="rsv-campo" aria-label="Código da reserva da linha ${i + 1}">${opcoesCodigosHTML(r)}</select></td>
+      <td>
+        <select data-campo="motivo" class="rsv-campo${r.motivo ? ' rsv-m-' + r.motivo : ''}" aria-label="Motivo da linha ${i + 1}">
+          <option value="">—</option>
+          ${Object.keys(MOTIVOS).map((k) => `<option value="${k}"${r.motivo === k ? ' selected' : ''}>${k} — ${MOTIVOS[k]}</option>`).join('')}
+        </select>
+        ${r.motivo === 'O' ? `<input type="text" data-campo="motivo_texto" class="rsv-campo rsv-mot-outro" maxlength="150" placeholder="Descreva o motivo..." value="${esc(r.motivoTexto || '')}" aria-label="Descrição do motivo da linha ${i + 1}">` : ''}
+      </td>
       <td><input type="text" data-campo="numero" class="rsv-campo" inputmode="numeric" autocomplete="off" maxlength="${MAX_DIGITOS}" placeholder="Nº" value="${r.numero === null ? '' : r.numero}" aria-label="Número da reserva da linha ${i + 1}"></td>
       <td><select data-campo="mov" class="rsv-campo${r.movimentacao ? ' rsv-v-' + r.movimentacao : ''}" aria-label="Movimentação da linha ${i + 1}">
         <option value="">—</option>
@@ -876,7 +1146,7 @@
     function pintar() {
       corpo.innerHTML = rasc.reservas.length
         ? rasc.reservas.map(linhaHTML).join('')
-        : '<tr><td colspan="7" class="mudo" style="text-align:center;padding:14px">Tabela vazia. Clique em “+ Adicionar linha”.</td></tr>';
+        : '<tr><td colspan="8" class="mudo" style="text-align:center;padding:14px">Tabela vazia. Clique em “+ Adicionar linha”.</td></tr>';
       atualizar();
     }
     const numeroDaLinha = (i) => corpo.querySelector(`tr[data-i="${i}"] [data-campo=numero]`);
@@ -892,8 +1162,16 @@
     let ultimoAviso = 0;
     corpo.addEventListener('input', (e) => {
       const el = e.target;
+      const tr = el.closest('tr');
+      if (!tr) return;
+      const r = rasc.reservas[+tr.dataset.i];
+      if (!r) return;
+      if (el.dataset.campo === 'motivo_texto') {
+        r.definirMotivoTexto(el.value);
+        tr.classList.remove('rsv-erro');
+        return;
+      }
       if (el.dataset.campo !== 'numero') return;
-      const tr = el.closest('tr'), r = rasc.reservas[+tr.dataset.i];
       const limpo = el.value.replace(/\D/g, '').slice(0, MAX_DIGITOS);
       if (limpo !== el.value) {
         el.value = limpo;
@@ -910,12 +1188,27 @@
     });
     corpo.addEventListener('change', (e) => {
       const el = e.target, campo = el.dataset.campo;
-      if (!campo || campo === 'numero') return;
+      if (!campo || campo === 'numero' || campo === 'motivo_texto') return;
       const tr = el.closest('tr'), r = rasc.reservas[+tr.dataset.i];
       try {
-        if (campo === 'motivo') { r.definirMotivo(el.value); el.className = 'rsv-campo' + (r.motivo ? ' rsv-m-' + r.motivo : ''); }
-        else if (campo === 'mov') { r.definirMovimentacao(el.value); el.className = 'rsv-campo' + (r.movimentacao ? ' rsv-v-' + r.movimentacao : ''); }
-        else if (campo === 'cliente') {
+        if (campo === 'codigo') {
+          r.definirCodigoReserva(el.value);
+        } else if (campo === 'motivo') {
+          const antes = r.motivo;
+          r.definirMotivo(el.value);
+          if (antes === 'O' || r.motivo === 'O') {
+            pintar();
+            if (r.motivo === 'O') {
+              const inp = corpo.querySelector(`tr[data-i="${tr.dataset.i}"] [data-campo=motivo_texto]`);
+              if (inp) inp.focus();
+            }
+          } else {
+            el.className = 'rsv-campo' + (r.motivo ? ' rsv-m-' + r.motivo : '');
+          }
+        } else if (campo === 'mov') {
+          r.definirMovimentacao(el.value);
+          el.className = 'rsv-campo' + (r.movimentacao ? ' rsv-v-' + r.movimentacao : '');
+        } else if (campo === 'cliente') {
           const cid = el.value ? Number(el.value) : null;
           const cli = cid ? clientes.find((c) => c.id === cid) : null;
           r.definirCliente(cid, cli ? cli.nome : null);
@@ -941,6 +1234,15 @@
       pintar();
     });
     $('rsv-add').addEventListener('click', adicionarLinha);
+    $('rsv-novo-cod').addEventListener('click', async () => {
+      const criado = await pedirNovoCodigo();
+      if (!criado) return;
+      if (!codigos.some((c) => c.codigo === criado.codigo)) {
+        codigos.push(criado);
+        codigos.sort((a, b) => a.codigo.localeCompare(b.codigo));
+      }
+      pintar();
+    });
     $('rsv-rem').addEventListener('click', async () => {
       const alvos = rasc.reservas.filter((r) => sel.has(r));
       if (!alvos.length) return;
@@ -1017,6 +1319,14 @@
     $('rsv-doc').addEventListener('click', () => {
       if (!rasc.id || ehNova || sujo()) { avisar('Salve a tabela antes de gerar o documento.', true); return; }
       imprimirTabela(rasc);
+    });
+    $('rsv-excel').addEventListener('click', () => {
+      rasc.nome = nomeInput().value.trim() || rasc.nome || 'Reservas';
+      exportarTabelaArquivo(rasc, 'excel');
+    });
+    $('rsv-word').addEventListener('click', () => {
+      rasc.nome = nomeInput().value.trim() || rasc.nome || 'Reservas';
+      exportarTabelaArquivo(rasc, 'word');
     });
 
     pintar();
