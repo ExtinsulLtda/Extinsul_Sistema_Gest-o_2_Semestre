@@ -37,6 +37,7 @@
     total_nao_lidas: 0,
     extintores: { autorizado: false, mostrar_ponto: false, novos: 0, este_mes: 0, proximo_mes: 0, itens: [] },
     pecas: { autorizado: false, mostrar_ponto: false, nao_conferidos: 0, novos: 0, itens: [] },
+    motorista: { autorizado: false, mostrar_ponto: false, novos: 0, pendentes: 0, itens: [] },
   };
   let aoAtualizarPagina = null;
   let sinoWrap = null;
@@ -136,6 +137,32 @@
 
     const ext = dadosNoti.extintores || { autorizado: false, itens: [] };
     const pec = dadosNoti.pecas || { autorizado: false, itens: [], nao_conferidos: 0 };
+    const mot = dadosNoti.motorista || { autorizado: false, itens: [], pendentes: 0 };
+
+    const secMotHtml = mot.autorizado
+      ? `<div class="ger-noti-sec">
+          <div class="ger-noti-sec-cab">
+            <strong>Motorista — Reservas e Comprovantes (${mot.pendentes} pendente${mot.pendentes === 1 ? '' : 's'})</strong>
+            <button type="button" class="link" id="sino-abrir-reservas">Ver reservas</button>
+          </div>
+          ${mot.itens.length
+            ? mot.itens.map((m) => `
+                <div class="pec-noti-item ${m.confirmado ? 'ger-noti-mot-ok' : 'ger-noti-mot'}">
+                  <div class="pec-noti-topo">
+                    <span class="pec-badge ${m.confirmado ? 'pec-badge-conferido' : 'pec-badge-trava'}">${m.tipo === 'reserva_emprestimo' ? 'Reserva' : 'Comprovante'}</span>
+                    <span class="pec-noti-meta">${esc(Ex.fmtDataHora ? Ex.fmtDataHora(m.criado_em) : m.criado_em)}</span>
+                  </div>
+                  <div><strong>${esc(m.titulo)}</strong></div>
+                  ${m.detalhes ? `<div class="pec-noti-meta">${esc(m.detalhes)}</div>` : ''}
+                  <div class="pec-noti-controles">
+                    ${m.confirmado
+                      ? `<span class="pec-noti-meta">Confirmado em ${esc(Ex.fmtDataHora ? Ex.fmtDataHora(m.confirmado_em) : m.confirmado_em)}</span>`
+                      : `<button type="button" class="btn btn-sm btn-verde" data-noti-mot-conf="${Number(m.id)}">${m.tipo === 'reserva_emprestimo' ? 'Confirmar / Dar baixa' : 'Confirmar recebimento'}</button>`}
+                  </div>
+                </div>`).join('')
+            : '<div class="aviso-vazio" style="padding:10px 6px">Nenhuma reserva ou comprovante enviado pelo motorista.</div>'}
+        </div>`
+      : '';
 
     const secExtHtml = ext.autorizado
       ? `<div class="ger-noti-sec">
@@ -200,7 +227,9 @@
         </div>`
       : '';
 
-    const totalAlertas = (ext.autorizado ? ext.itens.length : 0) + (pec.autorizado ? pec.nao_conferidos : 0);
+    const totalAlertas = (ext.autorizado ? ext.itens.length : 0)
+      + (pec.autorizado ? pec.nao_conferidos : 0)
+      + (mot.autorizado ? mot.pendentes : 0);
 
     sinoWrap.innerHTML = `
       <button type="button" class="pec-sino-btn" id="pec-sino-btn" aria-label="Notificações" aria-expanded="${painelAberto ? 'true' : 'false'}" title="Notificações">
@@ -216,7 +245,7 @@
             <strong>Notificações (${totalAlertas})</strong>
             <button type="button" class="btn btn-sm" id="pec-sino-atualizar">Atualizar</button>
           </div>
-          <div class="pec-sino-lista">${secExtHtml}${secPecHtml}</div>
+          <div class="pec-sino-lista">${secMotHtml}${secExtHtml}${secPecHtml}</div>
         </div>` : ''}`;
 
     const btn = sinoWrap.querySelector('#pec-sino-btn');
@@ -285,6 +314,32 @@
       };
     });
 
+    const btnRes = sinoWrap.querySelector('#sino-abrir-reservas');
+    if (btnRes) {
+      btnRes.onclick = () => {
+        painelAberto = false;
+        desenharSino();
+        location.hash = '#reservas';
+      };
+    }
+
+    sinoWrap.querySelectorAll('[data-noti-mot-conf]').forEach((btnMc) => {
+      btnMc.onclick = async (ev) => {
+        ev.stopPropagation();
+        const idMot = Number(btnMc.dataset.notiMotConf);
+        btnMc.disabled = true;
+        try {
+          await apiGerente(`/notificacoes/motorista/${idMot}/confirmar`, { method: 'POST' });
+          Ex.toast('Confirmação registrada e informada ao motorista.');
+          await atualizarNotificacoes();
+          if (aoAtualizarPagina) aoAtualizarPagina();
+        } catch (err) {
+          btnMc.disabled = false;
+          Ex.toast(err.message, true);
+        }
+      };
+    });
+
     sinoWrap.querySelectorAll('[data-noti-abrir]').forEach((btnAb) => {
       btnAb.onclick = () => {
         const item = pec.itens[Number(btnAb.dataset.notiAbrir)];
@@ -310,7 +365,8 @@
   function sincronizarEstadoSino() {
     const temExt = Ex.temPermissao('mod_extintores');
     const temPec = Ex.temPermissao('mod_pecas') || alertasPecasAtivos;
-    sinoAtivo = Boolean(temExt || temPec);
+    const temMot = Ex.ehMaster() || Ex.temPermissao('enviar_motorista') || temExt;
+    sinoAtivo = Boolean(temExt || temPec || temMot);
     const li = document.getElementById('menu-pecas');
     if (li) li.hidden = !temPec;
     if (sinoAtivo) {
@@ -324,6 +380,7 @@
         total_nao_lidas: 0,
         extintores: { autorizado: false, mostrar_ponto: false, novos: 0, este_mes: 0, proximo_mes: 0, itens: [] },
         pecas: { autorizado: false, mostrar_ponto: false, nao_conferidos: 0, novos: 0, itens: [] },
+        motorista: { autorizado: false, mostrar_ponto: false, novos: 0, pendentes: 0, itens: [] },
       };
       desenharSino();
     }

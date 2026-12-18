@@ -126,10 +126,14 @@ r.get('/dashboard', wrap(async (req, res) => {
 
 r.get('/opcoes', wrap(S.opcoes));
 
-/* ================= SINO UNIFICADO (EXTINTORES + PEÇAS) ================= */
+/* ================= SINO UNIFICADO (EXTINTORES + PEÇAS + MOTORISTA) ================= */
 r.get('/notificacoes', wrap(async (req, res) => {
   const temExt = Boolean(req.user.permissoes && req.user.permissoes.mod_extintores === true);
   const temPec = Boolean(req.user.permissoes && req.user.permissoes.mod_pecas === true);
+  const temMot = Boolean(
+    req.user.gerente_master
+    || (req.user.permissoes && (req.user.permissoes.enviar_motorista === true || req.user.permissoes.mod_extintores === true))
+  );
 
   let extDados = { autorizado: temExt, mostrar_ponto: false, novos: 0, este_mes: 0, proximo_mes: 0, itens: [] };
   if (temExt) {
@@ -190,17 +194,54 @@ r.get('/notificacoes', wrap(async (req, res) => {
     pecDados = { autorizado: true, ...pData };
   }
 
+  let motDados = { autorizado: temMot, mostrar_ponto: false, novos: 0, pendentes: 0, itens: [] };
+  if (temMot) {
+    const mRs = await db.execute({
+      sql: `SELECT g.id, g.tipo, g.referencia_id, g.motorista_id, u.nome AS motorista_nome,
+                   g.cliente_id, c.nome AS cliente_nome, g.titulo, g.detalhes,
+                   g.criado_em, g.confirmado_em,
+                   (gl.lida_em IS NOT NULL) AS lida
+            FROM gerente_notificacoes_motorista g
+            LEFT JOIN usuarios u ON u.id = g.motorista_id
+            LEFT JOIN clientes c ON c.id = g.cliente_id
+            LEFT JOIN gerente_notificacoes_motorista_lidas gl
+              ON gl.notificacao_id = g.id AND gl.usuario_id = ?
+            ORDER BY (g.confirmado_em IS NULL) DESC, g.id DESC
+            LIMIT 40`,
+      args: [req.user.id],
+    });
+    const mItens = linhas(mRs).map((x) => ({
+      ...x,
+      lida: Boolean(Number(x.lida)),
+      confirmado: Boolean(x.confirmado_em),
+    }));
+    const novosMot = mItens.filter((x) => !x.lida).length;
+    const pendentesMot = mItens.filter((x) => !x.confirmado).length;
+    motDados = {
+      autorizado: true,
+      mostrar_ponto: novosMot > 0,
+      novos: novosMot,
+      pendentes: pendentesMot,
+      itens: mItens,
+    };
+  }
+
   res.json({
-    mostrar_ponto: Boolean(extDados.mostrar_ponto || pecDados.mostrar_ponto),
-    total_nao_lidas: Number(extDados.novos || 0) + Number(pecDados.novos || 0),
+    mostrar_ponto: Boolean(extDados.mostrar_ponto || pecDados.mostrar_ponto || motDados.mostrar_ponto),
+    total_nao_lidas: Number(extDados.novos || 0) + Number(pecDados.novos || 0) + Number(motDados.novos || 0),
     extintores: extDados,
     pecas: pecDados,
+    motorista: motDados,
   });
 }));
 
 r.post('/notificacoes/visto', wrap(async (req, res) => {
   const temExt = Boolean(req.user.permissoes && req.user.permissoes.mod_extintores === true);
   const temPec = Boolean(req.user.permissoes && req.user.permissoes.mod_pecas === true);
+  const temMot = Boolean(
+    req.user.gerente_master
+    || (req.user.permissoes && (req.user.permissoes.enviar_motorista === true || req.user.permissoes.mod_extintores === true))
+  );
   const escopo = (req.body && req.body.tipo) || 'todos';
   const agora = U.agoraLocalISO();
 
@@ -232,7 +273,52 @@ r.post('/notificacoes/visto', wrap(async (req, res) => {
     });
   }
 
+  if (temMot && (escopo === 'motorista' || escopo === 'todos')) {
+    await db.execute({
+      sql: `INSERT OR IGNORE INTO gerente_notificacoes_motorista_lidas(notificacao_id, usuario_id, lida_em)
+            SELECT id, ?, ? FROM gerente_notificacoes_motorista`,
+      args: [req.user.id, agora],
+    });
+  }
+
   res.json({ ok: true });
+}));
+
+r.post('/notificacoes/motorista/:id/confirmar', wrap(async (req, res) => {
+  const temMot = Boolean(
+    req.user.gerente_master
+    || (req.user.permissoes && (req.user.permissoes.enviar_motorista === true || req.user.permissoes.mod_extintores === true))
+  );
+  if (!temMot) throw new HttpErro(403, 'Você não possui permissão para confirmar alertas de motorista.');
+  const id = inteiro(req.params.id, { obrig: true, nome: 'Notificação', min: 1 });
+  const nRs = await db.execute({ sql: 'SELECT * FROM gerente_notificacoes_motorista WHERE id = ?', args: [id] });
+  if (!nRs.rows.length) throw new HttpErro(404, 'Notificação não encontrada.');
+  const n = nRs.rows[0];
+  const agora = U.agoraLocalISO();
+
+  await db.execute({
+    sql: 'UPDATE gerente_notificacoes_motorista SET confirmado_em = COALESCE(confirmado_em, ?), confirmado_por = COALESCE(confirmado_por, ?) WHERE id = ?',
+    args: [agora, req.user.id, id],
+  });
+  await db.execute({
+    sql: `INSERT OR IGNORE INTO gerente_notificacoes_motorista_lidas(notificacao_id, usuario_id, lida_em)
+          VALUES (?, ?, ?)`,
+    args: [id, req.user.id, agora],
+  });
+
+  if (n.tipo === 'reserva_emprestimo' && n.referencia_id) {
+    await db.execute({
+      sql: "UPDATE reservas_emprestimos SET devolvido_em = COALESCE(devolvido_em, datetime('now')) WHERE id = ?",
+      args: [n.referencia_id],
+    });
+  } else if (n.tipo === 'comprovante' && n.referencia_id) {
+    await db.execute({
+      sql: 'UPDATE motorista_comprovantes SET gerente_confirmado_em = COALESCE(gerente_confirmado_em, ?), gerente_confirmado_por = COALESCE(gerente_confirmado_por, ?) WHERE id = ?',
+      args: [agora, req.user.id, n.referencia_id],
+    });
+  }
+
+  res.json({ ok: true, confirmado_em: agora });
 }));
 
 /* ================= CALENDÁRIO DE VENCIMENTOS E ANOTAÇÕES ================= */

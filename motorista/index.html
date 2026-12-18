@@ -29,11 +29,11 @@
       </div>
       <ul>
         <li data-pagina="inicio" data-titulo="Início">⌂  Início</li>
-        <li data-pagina="rotas" data-titulo="Rotas">→  Rotas</li>
-        <li data-pagina="os" data-titulo="Ordens de Serviço">▣  Ordens de Serviço</li>
+        <li data-pagina="rotas" data-titulo="Rota">→  Rota</li>
+        <li data-pagina="pedidos" data-titulo="Pedidos">▣  Pedidos</li>
         <li data-pagina="clientes" data-titulo="Clientes">♟  Clientes</li>
         <li data-pagina="comprovantes" data-titulo="Comprovantes">▤  Comprovantes</li>
-        <li data-pagina="veiculo" data-titulo="Veículo">▣  Veículo</li>
+        <li data-pagina="veiculo" data-titulo="Veículos">▣  Veículos</li>
         <li data-pagina="reservas" data-titulo="Reservas">☰  Reservas</li>
       </ul>
       <div class="menuFinal">
@@ -64,14 +64,17 @@
 </div>
 <script src="https://vlibras.gov.br/app/vlibras-plugin.js"></script>
 <script>
-  if (!window.__exVlibrasIniciado && window.VLibras) {
-    window.__exVlibrasIniciado = true;
-    new window.VLibras.Widget('https://vlibras.gov.br/app');
-  }
+  try {
+    if (!window.__exVlibrasIniciado && window.VLibras && window.VLibras.Widget) {
+      window.__exVlibrasIniciado = true;
+      new window.VLibras.Widget('https://vlibras.gov.br/app');
+    }
+  } catch { /* falha isolada do widget externo */ }
 </script>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../js/common.js"></script>
+<script src="../js/pdf.js"></script>
 <script src="../js/acessibilidade.js"></script>
 <script src="app.js"></script>
 </body>

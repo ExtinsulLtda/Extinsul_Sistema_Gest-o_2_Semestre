@@ -196,10 +196,17 @@ function enderecoTexto(o) {
 }
 // Colunas do endereço do cliente, com prefixo c_, para juntar ao extintor/OS
 const COLS_END_CLIENTE = 'c.cep AS c_cep, c.endereco AS c_endereco, c.numero AS c_numero, c.complemento AS c_complemento, c.bairro AS c_bairro, c.cidade AS c_cidade, c.uf AS c_uf';
-const doCliente = (r) => ({ cep: r.c_cep, endereco: r.c_endereco, numero: r.c_numero, bairro: r.c_bairro, cidade: r.c_cidade, uf: r.c_uf });
-const limpaPrefixo = (r) => { Object.keys(r).forEach((k) => { if (k.startsWith('c_')) delete r[k]; }); return r; };
+const doCliente = (r) => (r && typeof r === 'object'
+  ? { cep: r.c_cep, endereco: r.c_endereco, numero: r.c_numero, bairro: r.c_bairro, cidade: r.c_cidade, uf: r.c_uf }
+  : {});
+const limpaPrefixo = (r) => {
+  if (!r || typeof r !== 'object') return r;
+  Object.keys(r).forEach((k) => { if (k.startsWith('c_')) delete r[k]; });
+  return r;
+};
 // Endereço efetivo do extintor: o próprio, ou (se não tiver) o fixo do cliente
 function enderecoExtintor(r) {
+  if (!r || typeof r !== 'object') return { endereco_proprio: false, endereco_texto: '' };
   const proprio = !!r.endereco;
   r.endereco_proprio = proprio;
   r.endereco_texto = enderecoTexto(proprio ? r : doCliente(r));

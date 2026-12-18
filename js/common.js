@@ -61,7 +61,7 @@
   /* ---------- API ---------- */
   Ex.api = async (caminho, { method = 'GET', body, params, ignorarExpiracao = false } = {}) => {
     let url = API_BASE + '/api' + caminho;
-    if (params) {
+    if (params && typeof params === 'object') {
       const q = new URLSearchParams();
       Object.entries(params).forEach(([k, v]) => { if (v !== '' && v != null) q.set(k, v); });
       const s = q.toString();
@@ -201,7 +201,7 @@
     return `<span class="status ${cor}">${esc(txt)}</span>`;
   };
   Ex.rotulo = (mapa, valor) => ((MAPAS[mapa] || {})[valor] || [, valor ?? ''])[1];
-  Ex.opcoesDe = (mapa) => Object.entries(MAPAS[mapa]).map(([v, [, t]]) => ({ v, t }));
+  Ex.opcoesDe = (mapa) => Object.entries(MAPAS[mapa] || {}).map(([v, [, t]]) => ({ v, t }));
   Ex.TIPOS_EXT = ['PQS', 'CO2', 'Água'].map((t) => ({ v: t, t }));
   Ex.TIPOS_OS = ['Recarga', 'Manutenção', 'Vistoria'].map((t) => ({ v: t, t }));
   Ex.TIPOS_MANUT = ['Recarga', 'Manutenção', 'Teste hidrostático', 'Troca de peça'].map((t) => ({ v: t, t }));
@@ -1349,13 +1349,14 @@
 
     // confirma no servidor que a sessão ainda vale e sincroniza permissões atualizadas
     Ex.api('/eu').then((d) => {
+      if (!d || !d.usuario) return;
       if (d.empresa_nome) Ex.atualizarNomeEmpresa(d.empresa_nome);
       if (d.usuario.perfil !== perfil) {
         Ex.irPainel(d.usuario.perfil);
         return;
       }
       const lembrar = Boolean(localStorage.getItem(CHAVE));
-      const atualizada = { ...Ex.sessao(), ...d.usuario };
+      const atualizada = { ...(Ex.sessao() || {}), ...d.usuario };
       Ex.salvarSessao(atualizada, lembrar);
       document.querySelectorAll('.nomeUsuario').forEach((e) => { e.textContent = atualizada.nome; });
       Ex.aplicarVisibilidadeMenu();

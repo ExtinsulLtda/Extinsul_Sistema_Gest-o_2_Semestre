@@ -269,12 +269,17 @@ async function migrar(opcoes = {}) {
   const loginSql = opcoes.loginSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '003_login_seguranca.sql'), 'utf8');
   const reservasSql = opcoes.reservasSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '004_reservas.sql'), 'utf8');
   const acessibilidadeSql = opcoes.acessibilidadeSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '006_acessibilidade.sql'), 'utf8');
-  await db.executeMultiple([estoqueSql, loginSql, reservasSql, acessibilidadeSql].join('\n;\n'));
+  const motoristaSql = opcoes.motoristaSql || fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '007_motorista.sql'), 'utf8');
+  await db.executeMultiple([estoqueSql, loginSql, reservasSql, acessibilidadeSql, motoristaSql].join('\n;\n'));
 
   /* ----- inspeção e adição de colunas faltantes em lote único ----- */
   const cols = await colunasEmLote([
     'usuarios', 'clientes', 'extintores', 'ordens_servico',
     'auth_tentativas', 'reservas_linhas', 'reservas_emprestimos',
+    'motorista_status_personalizados', 'motorista_pedidos_estado',
+    'motorista_visitas_clientes', 'motorista_comprovantes',
+    'rotas_geocodificacao_cache', 'rotas_trajetos_cache',
+    'gerente_notificacoes_motorista',
   ]);
   const alters = [];
   const addSeFalta = (tabela, col, def) => {
@@ -298,6 +303,8 @@ async function migrar(opcoes = {}) {
   addSeFalta('clientes', 'cidade', 'TEXT');
   const novoEnd = addSeFalta('clientes', 'cep', 'TEXT');
   for (const c of ['numero', 'complemento', 'bairro', 'uf']) addSeFalta('clientes', c, 'TEXT');
+  addSeFalta('clientes', 'situacao_motorista', "TEXT NOT NULL DEFAULT 'pendente'");
+  addSeFalta('clientes', 'arquivado_motorista', 'INTEGER NOT NULL DEFAULT 0');
 
   const novoEndExt = addSeFalta('extintores', 'cep', 'TEXT');
   for (const c of ['endereco', 'numero', 'complemento', 'bairro', 'cidade', 'uf']) addSeFalta('extintores', c, 'TEXT');
@@ -326,8 +333,58 @@ async function migrar(opcoes = {}) {
   addSeFalta('reservas_linhas', 'codigo_reserva', 'TEXT');
   addSeFalta('reservas_linhas', 'motivo_texto', 'TEXT');
   addSeFalta('reservas_emprestimos', 'codigo_reserva', 'TEXT');
+  addSeFalta('reservas_emprestimos', 'lote', 'TEXT');
+
+  // Colunas aditivas das tabelas do Motorista (para bancos persistentes com versão prévia)
+  addSeFalta('motorista_status_personalizados', 'cor', "TEXT NOT NULL DEFAULT 'azul'");
+  addSeFalta('motorista_status_personalizados', 'criado_em', "TEXT NOT NULL DEFAULT ''");
+
+  addSeFalta('motorista_pedidos_estado', 'decisao', "TEXT NOT NULL DEFAULT 'pendente'");
+  addSeFalta('motorista_pedidos_estado', 'em_rota_ativa', 'INTEGER NOT NULL DEFAULT 0');
+  addSeFalta('motorista_pedidos_estado', 'ordem_rota', 'INTEGER');
+  addSeFalta('motorista_pedidos_estado', 'status_codigo', "TEXT NOT NULL DEFAULT 'nao_iniciado'");
+  addSeFalta('motorista_pedidos_estado', 'status_personalizado_id', 'INTEGER REFERENCES motorista_status_personalizados(id) ON DELETE SET NULL');
+  addSeFalta('motorista_pedidos_estado', 'coleta_confirmada_em', 'TEXT');
+  addSeFalta('motorista_pedidos_estado', 'coleta_observacao', 'TEXT');
+  addSeFalta('motorista_pedidos_estado', 'nota_conclusao', 'TEXT');
+  addSeFalta('motorista_pedidos_estado', 'concluido_em', 'TEXT');
+  addSeFalta('motorista_pedidos_estado', 'historico_json', 'TEXT');
+  addSeFalta('motorista_pedidos_estado', 'atualizado_em', "TEXT NOT NULL DEFAULT ''");
+
+  addSeFalta('motorista_visitas_clientes', 'origem', 'TEXT');
+  addSeFalta('motorista_visitas_clientes', 'origem_id', 'INTEGER');
+
+  for (const c of ['tipo_origem', 'cliente_nome', 'endereco_texto', 'servico', 'numero_pedido', 'numero_reserva', 'prazo_devolucao', 'recebedor', 'cpf', 'cnpj', 'documento', 'observacao', 'enviado_gerente_em', 'gerente_confirmado_em', 'atualizado_em']) {
+    addSeFalta('motorista_comprovantes', c, 'TEXT');
+  }
+  addSeFalta('motorista_comprovantes', 'origem_id', 'INTEGER');
+  addSeFalta('motorista_comprovantes', 'cliente_id', 'INTEGER REFERENCES clientes(id) ON DELETE SET NULL');
+  addSeFalta('motorista_comprovantes', 'gerente_confirmado_por', 'INTEGER REFERENCES usuarios(id)');
+
+  const geoLonAdicionada = addSeFalta('rotas_geocodificacao_cache', 'lon', 'REAL NOT NULL DEFAULT 0');
+  addSeFalta('rotas_geocodificacao_cache', 'aproximado', 'INTEGER NOT NULL DEFAULT 0');
+  addSeFalta('rotas_geocodificacao_cache', 'provedor', "TEXT NOT NULL DEFAULT 'osm'");
+  addSeFalta('rotas_geocodificacao_cache', 'atualizado_em', "TEXT NOT NULL DEFAULT ''");
+
+  const origLonAdicionada = addSeFalta('rotas_trajetos_cache', 'origem_lon', 'REAL NOT NULL DEFAULT 0');
+  const destLonAdicionada = addSeFalta('rotas_trajetos_cache', 'destino_lon', 'REAL NOT NULL DEFAULT 0');
+  addSeFalta('rotas_trajetos_cache', 'provedor', "TEXT NOT NULL DEFAULT 'osm'");
+  addSeFalta('rotas_trajetos_cache', 'atualizado_em', "TEXT NOT NULL DEFAULT ''");
+
+  addSeFalta('gerente_notificacoes_motorista', 'confirmado_em', 'TEXT');
+  addSeFalta('gerente_notificacoes_motorista', 'confirmado_por', 'INTEGER REFERENCES usuarios(id)');
 
   if (alters.length) await db.batch(alters, 'write');
+
+  if (geoLonAdicionada && cols.rotas_geocodificacao_cache.has('lng')) {
+    await db.execute('UPDATE rotas_geocodificacao_cache SET lon = COALESCE(lng, 0) WHERE lon = 0 AND lng IS NOT NULL');
+  }
+  if (origLonAdicionada && cols.rotas_trajetos_cache.has('origem_lng')) {
+    await db.execute('UPDATE rotas_trajetos_cache SET origem_lon = COALESCE(origem_lng, 0) WHERE origem_lon = 0 AND origem_lng IS NOT NULL');
+  }
+  if (destLonAdicionada && cols.rotas_trajetos_cache.has('destino_lng')) {
+    await db.execute('UPDATE rotas_trajetos_cache SET destino_lon = COALESCE(destino_lng, 0) WHERE destino_lon = 0 AND destino_lng IS NOT NULL');
+  }
 
   /* ----- dados iniciais de novas colunas legadas ----- */
   if (novoTel) {

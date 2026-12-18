@@ -3595,5 +3595,344 @@ body.op-painel.op-alto-contraste .sf-btn-camera{
     }
 }
 
+/* ==========================================================
+   PAINEL DO MOTORISTA (Etapas 1, 2 e 3)
+   ========================================================== */
+.op-bloco-vermelho{ background:#c62a1f; border-color:#9c2118; }
+body.op-painel.op-alto-contraste .painel .op-bloco-vermelho{ background:#991b1b; }
+
+#motorista .conteudo{
+    font-size:calc(15px * var(--op-fonte-fator, 1));
+}
+#motorista .btn{
+    min-height:42px;
+    font-size:calc(13.5px * var(--op-fonte-fator, 1));
+}
+#motorista .btn-sm{
+    min-height:36px;
+    font-size:calc(12.5px * var(--op-fonte-fator, 1));
+}
+
+/* Sino com alerta vermelho no dia 1 do mês */
+.mot-sino-alerta-vermelho .pec-sino-btn{
+    border-color:#dc2626;
+    background:#fef2f2;
+    color:#b91c1c;
+    animation:motPulsoAlerta 1.6s infinite;
+}
+.mot-sino-ponto-vermelho{
+    background:#dc2626;
+    width:11px;
+    height:11px;
+}
+@keyframes motPulsoAlerta{
+    0%, 100%{ box-shadow:0 0 0 0 rgba(220, 38, 38, 0.35); }
+    50%{ box-shadow:0 0 0 6px rgba(220, 38, 38, 0); }
+}
+
+.mot-alerta-banner{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:12px;
+    flex-wrap:wrap;
+    padding:14px 16px;
+    border-radius:10px;
+    border:2px solid #dc2626;
+    background:#fef2f2;
+    color:#7f1d1d;
+    margin-bottom:14px;
+}
+.mot-alerta-banner strong{
+    font-size:calc(15.5px * var(--op-fonte-fator, 1));
+    display:block;
+    color:#991b1b;
+}
+.mot-alerta-banner p{
+    margin:4px 0 0;
+    font-size:calc(13px * var(--op-fonte-fator, 1));
+    color:#7f1d1d;
+}
+
+/* Home do Motorista */
+.mot-rotulo-perfil{
+    color:#0b5ed7 !important;
+}
+.mot-novos-grid{
+    display:grid;
+    grid-template-columns:repeat(auto-fill, minmax(270px, 1fr));
+    gap:10px;
+}
+.mot-mini-card{
+    background:#ffffff;
+    border:1px solid #d5dbe2;
+    border-radius:10px;
+    padding:14px;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    box-shadow:0 1px 4px rgba(15, 23, 42, 0.04);
+}
+.mot-mini-card.mot-novo{
+    border-left:4px solid #0b5ed7;
+    background:#f8fbff;
+}
+.mot-mini-card.mot-concluido{
+    opacity:0.86;
+    background:#f8fafc;
+}
+.mot-mini-topo{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:8px;
+    flex-wrap:wrap;
+}
+.mot-mini-topo h3{
+    margin:0;
+    font-size:calc(16.5px * var(--op-fonte-fator, 1));
+    color:#0f172a;
+    line-height:1.25;
+}
+.mot-mini-sub{
+    font-size:calc(13.5px * var(--op-fonte-fator, 1));
+    color:#334155;
+    line-height:1.4;
+}
+.mot-mini-chips{
+    display:flex;
+    flex-wrap:wrap;
+    gap:6px;
+    align-items:center;
+}
+.mot-mini-acoes{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-top:4px;
+}
+
+/* Gráfico / barras proporcionais de resumo na Home */
+.mot-grafico-box{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+}
+.mot-barra-item{
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+}
+.mot-barra-cab{
+    display:flex;
+    justify-content:space-between;
+    font-size:calc(13px * var(--op-fonte-fator, 1));
+    font-weight:600;
+    color:#1e293b;
+}
+.mot-barra-trilha{
+    height:12px;
+    border-radius:999px;
+    background:#e2e8f0;
+    overflow:hidden;
+}
+.mot-barra-fill{
+    height:100%;
+    border-radius:999px;
+    transition:width .25s ease;
+}
+
+/* Tela de Rota: minimapa à esquerda no PC, no topo no celular */
+.mot-rota-layout{
+    display:grid;
+    grid-template-columns:minmax(320px, 43%) minmax(0, 1fr);
+    gap:16px;
+    align-items:start;
+}
+.mot-mapa-col{
+    position:sticky;
+    top:68px;
+}
+.mot-mapa-caixa{
+    width:100%;
+    height:380px;
+    border-radius:10px;
+    border:1px solid #cbd5e1;
+    background:#e2e8f0;
+    z-index:0;
+}
+.mot-rota-acoes-topo{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    margin-bottom:10px;
+}
+.mot-rota-lista{
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+}
+.mot-parada-ativa{
+    border:2px solid #0b5ed7;
+    background:#eff6ff;
+}
+
+/* Switch individual ligar/desligar parada na rota */
+.mot-switch{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    cursor:pointer;
+    font-size:calc(13px * var(--op-fonte-fator, 1));
+    font-weight:700;
+    color:#1e293b;
+    padding:6px 10px;
+    border-radius:8px;
+    border:1px solid #cbd5e1;
+    background:#ffffff;
+}
+.mot-switch input{
+    width:18px;
+    height:18px;
+    accent-color:#0b5ed7;
+    cursor:pointer;
+}
+
+/* Botões grandes Analisar (VERDE Iniciar serviço / VERMELHO Esperar) */
+.mot-decisao-botoes{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:12px;
+    margin-top:16px;
+}
+.mot-btn-iniciar{
+    background:#15803d;
+    border-color:#166534;
+    color:#ffffff;
+    min-height:54px;
+    font-size:calc(16px * var(--op-fonte-fator, 1));
+    font-weight:700;
+    justify-content:center;
+    border-radius:10px;
+}
+.mot-btn-iniciar:hover{ background:#166534; color:#ffffff; }
+.mot-btn-esperar{
+    background:#dc2626;
+    border-color:#b91c1c;
+    color:#ffffff;
+    min-height:54px;
+    font-size:calc(16px * var(--op-fonte-fator, 1));
+    font-weight:700;
+    justify-content:center;
+    border-radius:10px;
+}
+.mot-btn-esperar:hover{ background:#b91c1c; color:#ffffff; }
+
+/* Badges de status personalizados e histórico */
+.mot-status-badge{
+    display:inline-flex;
+    align-items:center;
+    padding:4px 10px;
+    border-radius:8px;
+    font-size:calc(12.5px * var(--op-fonte-fator, 1));
+    font-weight:700;
+    white-space:nowrap;
+}
+.mot-st-azul{ background:#dbeafe; color:#1e40af; }
+.mot-st-verde{ background:#dcfce7; color:#166534; }
+.mot-st-amarelo{ background:#fef3c7; color:#92400e; }
+.mot-st-roxo{ background:#f3e8ff; color:#6b21a8; }
+.mot-st-cinza{ background:#e2e8f0; color:#334155; }
+.mot-st-vermelho{ background:#fee2e2; color:#991b1b; }
+
+.mot-ler-mais-caixa{
+    margin-top:8px;
+    padding:10px 12px;
+    border-radius:8px;
+    border:1px solid #e2e8f0;
+    background:#f8fafc;
+    font-size:calc(13px * var(--op-fonte-fator, 1));
+}
+.mot-visita-item{
+    padding:6px 0;
+    border-bottom:1px solid #e2e8f0;
+}
+.mot-visita-item:last-child{ border-bottom:none; }
+
+/* Tabelas de Reservas separadas por Lote */
+.mot-lote-bloco{
+    border:1px solid #d5dbe2;
+    border-radius:10px;
+    background:#ffffff;
+    overflow:hidden;
+    margin-bottom:14px;
+}
+.mot-lote-cab{
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:10px;
+    padding:10px 14px;
+    background:#f1f5f9;
+    border-bottom:1px solid #d5dbe2;
+    font-size:calc(14.5px * var(--op-fonte-fator, 1));
+    font-weight:700;
+    color:#0f172a;
+}
+
+/* Gerente sino: seção motorista */
+.ger-noti-mot{
+    border-left:4px solid #0b5ed7 !important;
+    background:#f8fbff !important;
+}
+.ger-noti-mot-ok{
+    border-left:4px solid #16a36d !important;
+    background:#f8fafc !important;
+    opacity:0.85;
+}
+
+@media(max-width:900px){
+    .mot-rota-layout{
+        grid-template-columns:1fr;
+    }
+    .mot-mapa-col{
+        position:static;
+    }
+    .mot-mapa-caixa{
+        height:260px;
+    }
+}
+@media(max-width:600px){
+    #motorista .op-acoes-grid{
+        grid-template-columns:1fr 1fr;
+    }
+    .mot-decisao-botoes{
+        grid-template-columns:1fr;
+    }
+    .mot-novos-grid{
+        grid-template-columns:1fr;
+    }
+}
+@media(prefers-reduced-motion: reduce){
+    .mot-sino-alerta-vermelho .pec-sino-btn{ animation:none; }
+}
+body.op-painel.op-alto-contraste #motorista .mot-mini-card,
+body.op-painel.op-alto-contraste #motorista .mot-lote-bloco,
+body.op-painel.op-alto-contraste #motorista .mot-ler-mais-caixa{
+    background:#0f172a !important;
+    color:#ffffff !important;
+    border:2px solid #ffffff !important;
+}
+body.op-painel.op-alto-contraste #motorista .mot-lote-cab{
+    background:#1e293b !important;
+    color:#fde047 !important;
+}
+body.op-painel.op-alto-contraste #motorista .mot-mini-topo h3,
+body.op-painel.op-alto-contraste #motorista .mot-mini-sub,
+body.op-painel.op-alto-contraste #motorista .mot-barra-cab{
+    color:#ffffff !important;
+}
+
+
 
 
