@@ -660,7 +660,8 @@
             ${imgSegura ? `<img src="${esc(imgSegura)}" alt="${esc(f.descricao || 'Foto do serviço')}" data-ampliar="${i}">` : '<div class="vazio">Imagem inválida</div>'}
             <div class="info"><strong>${esc(f.descricao || 'Sem descrição')}</strong>
               ${f.codigo ? `Extintor ${esc(f.codigo)}<br>` : ''}${f.os ? `${esc(f.os)}<br>` : ''}${fmtData(f.data)} · ${esc(f.operador || '')}
-              ${f.operador_id === sessao.id ? `<div style="margin-top:6px"><button class="btn btn-sm btn-perigo" data-excluir="${i}">Excluir</button></div>` : ''}</div></div>`).join('')}</div>`
+              ${f.operador_id === sessao.id ? `<div style="margin-top:6px"><button class="btn btn-sm btn-perigo" data-excluir="${i}">Excluir</button></div>` : ''}</div></div>`;
+          }).join('')}</div>`
           : '<div class="aviso-vazio">Nenhuma foto enviada ainda.</div>';
         pag.innerHTML = Ex.paginacaoHTML(d);
       } catch (e) { grade.innerHTML = `<div class="aviso-vazio">${esc(e.message)}</div>`; }

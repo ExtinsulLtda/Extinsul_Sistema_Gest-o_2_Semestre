@@ -44,33 +44,49 @@ test('Motorista Etapas 1-3: envios+OS, minimapa, limite 15 rotas, visitas máx 1
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  async function reqJson(caminho, { method = 'GET', token, body } = {}) {
+  function guardarCookies(res, jar) {
+    const lista = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    for (const sc of lista) {
+      const [par] = String(sc).split(';');
+      const idx = par.indexOf('=');
+      if (idx > 0) jar.set(par.slice(0, idx).trim(), par.slice(idx + 1).trim());
+    }
+  }
+
+  async function reqJson(caminho, { method = 'GET', token: jar, body } = {}) {
+    const cookieStr = jar instanceof Map && jar.size
+      ? [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+      : '';
     const res = await fetch(baseUrl + caminho, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-Requested-With': 'ExtinsulFetch',
+        ...(cookieStr ? { Cookie: cookieStr } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    if (jar instanceof Map) guardarCookies(res, jar);
     const json = await res.json();
     return { status: res.status, json };
   }
 
   async function autenticar(nome, pin) {
-    const p1 = await reqJson('/api/login', { method: 'POST', body: { pin } });
+    const jar = new Map();
+    const p1 = await reqJson('/api/login', { method: 'POST', token: jar, body: { pin } });
     assert.equal(p1.status, 200);
     const p2 = await reqJson('/api/login/confirmar-nome', {
       method: 'POST',
+      token: jar,
       body: { desafio_token: p1.json.desafio_token, nome },
     });
     assert.equal(p2.status, 200);
-    return p2.json.token;
+    return jar;
   }
 
   try {
-    const tokenGer = await autenticar('Carlos Silva', '1111');
-    const tokenMot = await autenticar('Roberto Almeida', '3333');
+    const tokenGer = await autenticar('Carlos Silva', '111111');
+    const tokenMot = await autenticar('Roberto Almeida', '333333');
 
     const opcoes = await reqJson('/api/gerente/opcoes', { token: tokenGer });
     assert.equal(opcoes.status, 200);
@@ -205,29 +221,47 @@ test('Motorista Etapas 1-3: envios+OS, minimapa, limite 15 rotas, visitas máx 1
     const trajetoCache = await reqJson('/api/motorista/rotas/trajeto', {
       method: 'POST',
       token: tokenMot,
-      body: { origem: [-21.5513, -45.4303], destino: [-21.555, -45.435] },
+      body: { origem: [-21.5513, -45.4303], destino: [-21.555, -45.435], endereco: primeiroEnvio.endereco_texto },
     });
     assert.equal(trajetoCache.status, 200);
     assert.equal(trajetoCache.json.encontrado, true);
     assert.equal(trajetoCache.json.cache, true);
     assert.equal(trajetoCache.json.distancia_m, 1850);
 
-    // TESTE 5: 10 visitas registradas por ID de cliente OK, 11ª visita bloqueada (HTTP 409)
+    // TESTE 5: Valida motivo da visita (lista fixa + Outro obrigatório), salva até 10 visitas por ID e bloqueia 11ª (HTTP 409)
     //          e editar cliente preserva o mesmo ID numérico e as 10 visitas!
     const cliTargetId = primeiroEnvio.cliente_id;
+    const rvInvalido = await reqJson(`/api/motorista/pedidos/envio/${primeiroEnvio.origem_id}/visitas`, {
+      method: 'POST',
+      token: tokenMot,
+      body: { data: hoje, hora: '10:00', motivo: 'Motivo inventado' },
+    });
+    assert.equal(rvInvalido.status, 400);
+
+    const rvOutroSemTxt = await reqJson(`/api/motorista/pedidos/envio/${primeiroEnvio.origem_id}/visitas`, {
+      method: 'POST',
+      token: tokenMot,
+      body: { data: hoje, hora: '10:05', motivo: 'Outro' },
+    });
+    assert.equal(rvOutroSemTxt.status, 400);
+
     for (let v = 1; v <= 10; v += 1) {
+      const payloadVisita = v === 10
+        ? { data: hoje, hora: '10:15', motivo: 'Outro', motivo_outro: 'Portão em manutenção', observacao: 'Teste limite' }
+        : { data: hoje, hora: '10:15', motivo: 'Fechado', observacao: `Tentativa ${v}` };
       const rv = await reqJson(`/api/motorista/pedidos/envio/${primeiroEnvio.origem_id}/visitas`, {
         method: 'POST',
         token: tokenMot,
-        body: { data: hoje, hora: '10:15', motivo: `Visita ${v}`, observacao: 'Teste limite' },
+        body: payloadVisita,
       });
       assert.equal(rv.status, 201);
       assert.equal(rv.json.visitas_total, v);
+      if (v === 10) assert.equal(rv.json.motivo, 'Outro: Portão em manutenção');
     }
     const rv11 = await reqJson(`/api/motorista/clientes/${cliTargetId}/visitas`, {
       method: 'POST',
       token: tokenMot,
-      body: { data: hoje, hora: '11:00', motivo: '11ª visita proibida' },
+      body: { data: hoje, hora: '11:00', motivo: 'Sem responsável' },
     });
     assert.equal(rv11.status, 409);
     assert.match(rv11.json.erro, /10 visitas/i);

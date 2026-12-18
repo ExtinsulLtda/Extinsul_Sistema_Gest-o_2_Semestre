@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('crypto');
-const { hashPin, verificaPin, nomeConfere, normalizarNome, PIN_REGEX } = require('./auth');
+const { hashPin, verificaPin, nomeConfere, normalizarNome, PIN_LOGIN_REGEX, PIN_NOVO_REGEX } = require('./auth');
 
 test('verificaPin valida formato scrypt padrao', () => {
   const h = hashPin('1111');
@@ -35,10 +35,15 @@ test('nomeConfere aceita primeiro nome, nome completo, sem acento e caixa livre'
   assert.equal(nomeConfere('', 'Carlos Silva'), false);
 });
 
-test('normalizarNome e PIN_REGEX', () => {
+test('normalizarNome, PIN_LOGIN_REGEX e PIN_NOVO_REGEX', () => {
   assert.equal(normalizarNome('  João   Álvaro '), 'joao alvaro');
-  assert.equal(PIN_REGEX.test('1111'), true);
-  assert.equal(PIN_REGEX.test('12345678'), true);
-  assert.equal(PIN_REGEX.test('123'), false);
-  assert.equal(PIN_REGEX.test('12a4'), false);
+  assert.equal(PIN_LOGIN_REGEX.test('1111'), true);
+  assert.equal(PIN_LOGIN_REGEX.test('123456789012'), true);
+  assert.equal(PIN_LOGIN_REGEX.test('123'), false);
+  assert.equal(PIN_LOGIN_REGEX.test('12a4'), false);
+  assert.equal(PIN_NOVO_REGEX.test('1111'), false);
+  assert.equal(PIN_NOVO_REGEX.test('12345'), false);
+  assert.equal(PIN_NOVO_REGEX.test('123456'), true);
+  assert.equal(PIN_NOVO_REGEX.test('123456789012'), true);
+  assert.equal(PIN_NOVO_REGEX.test('1234567890123'), false);
 });

@@ -64,15 +64,15 @@ test('fluxo integrado de acessibilidade por usuario, dashboard, vistorias e manu
 
   const db = require('./db');
   const { migrar } = require('./migrate');
-  const { hashPin, cifraPin } = require('./auth');
+  const { hashPin } = require('./auth');
   const app = require('../src/app');
 
   await migrar();
 
-  // Cria segundo operador para validar isolamento de acessibilidade por usuário
+  // Cria segundo operador com PIN legado de 4 dígitos para validar compatibilidade de contas existentes
   const insOpB = await db.execute({
-    sql: 'INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo) VALUES (?,?,?,?,1)',
-    args: ['Maria Operadora', 'operador', hashPin('4444'), cifraPin('4444')],
+    sql: 'INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo) VALUES (?,?,?,NULL,1)',
+    args: ['Maria Operadora', 'operador', hashPin('4444')],
   });
   const opBId = Number(insOpB.lastInsertRowid);
 
@@ -80,32 +80,50 @@ test('fluxo integrado de acessibilidade por usuario, dashboard, vistorias e manu
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  async function reqJson(caminho, { method = 'GET', token, body } = {}) {
+  function guardarCookies(res, jar) {
+    const lista = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    for (const sc of lista) {
+      const [par] = String(sc).split(';');
+      const idx = par.indexOf('=');
+      if (idx > 0) jar.set(par.slice(0, idx).trim(), par.slice(idx + 1).trim());
+    }
+  }
+
+  async function reqJson(caminho, { method = 'GET', token: jar, body } = {}) {
+    const cookieStr = jar instanceof Map && jar.size
+      ? [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+      : '';
     const res = await fetch(baseUrl + caminho, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-Requested-With': 'ExtinsulFetch',
+        ...(cookieStr ? { Cookie: cookieStr } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    if (jar instanceof Map) guardarCookies(res, jar);
     const json = await res.json();
     return { status: res.status, json };
   }
 
   async function autenticar(nome, pin) {
-    const p1 = await reqJson('/api/login', { method: 'POST', body: { pin } });
+    const jar = new Map();
+    const p1 = await reqJson('/api/login', { method: 'POST', token: jar, body: { pin } });
     assert.equal(p1.status, 200);
     const p2 = await reqJson('/api/login/confirmar-nome', {
       method: 'POST',
+      token: jar,
       body: { desafio_token: p1.json.desafio_token, nome },
     });
     assert.equal(p2.status, 200);
-    return p2.json.token;
+    assert.equal(p2.json.token, undefined);
+    assert.ok(jar.get('extinsul_token'));
+    return jar;
   }
 
   try {
-    const tokenA = await autenticar('João Pereira', '2222');
+    const tokenA = await autenticar('João Pereira', '222222');
     const tokenB = await autenticar('Maria Operadora', '4444');
 
     // 1. Preferências padrão para Operador A
@@ -134,7 +152,7 @@ test('fluxo integrado de acessibilidade por usuario, dashboard, vistorias e manu
     assert.equal(prefB.json.alto_contraste, false);
 
     // 4. Novo login do Operador A recupera exatamente as preferências salvas no banco
-    const novoTokenA = await autenticar('João Pereira', '2222');
+    const novoTokenA = await autenticar('João Pereira', '222222');
     const recupA = await reqJson('/api/operador/acessibilidade', { token: novoTokenA });
     assert.equal(recupA.status, 200);
     assert.equal(recupA.json.tamanho_fonte, 140);
@@ -207,8 +225,8 @@ test('fluxo integrado de acessibilidade por usuario, dashboard, vistorias e manu
     assert.equal(invalProc.status, 400);
 
     // 8. Gerente e Motorista também persistem acessibilidade na rota universal /api/acessibilidade e recebem empresa_nome em /api/eu
-    const tokenG = await autenticar('Carlos Silva', '1111');
-    const tokenM = await autenticar('Roberto Almeida', '3333');
+    const tokenG = await autenticar('Carlos Silva', '111111');
+    const tokenM = await autenticar('Roberto Almeida', '333333');
 
     const euGer = await reqJson('/api/eu', { token: tokenG });
     assert.equal(euGer.status, 200);

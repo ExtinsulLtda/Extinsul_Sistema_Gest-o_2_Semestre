@@ -39,28 +39,44 @@ test('dashboard do gerente traz novidades reais ordenadas do mais recente ao mai
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  async function reqJson(caminho, { method = 'GET', token, body } = {}) {
+  function guardarCookies(res, jar) {
+    const lista = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    for (const sc of lista) {
+      const [par] = String(sc).split(';');
+      const idx = par.indexOf('=');
+      if (idx > 0) jar.set(par.slice(0, idx).trim(), par.slice(idx + 1).trim());
+    }
+  }
+
+  async function reqJson(caminho, { method = 'GET', token: jar, body } = {}) {
+    const cookieStr = jar instanceof Map && jar.size
+      ? [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+      : '';
     const res = await fetch(baseUrl + caminho, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-Requested-With': 'ExtinsulFetch',
+        ...(cookieStr ? { Cookie: cookieStr } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    if (jar instanceof Map) guardarCookies(res, jar);
     const json = await res.json();
     return { status: res.status, json };
   }
 
   async function autenticar(nome, pin) {
-    const p1 = await reqJson('/api/login', { method: 'POST', body: { pin } });
+    const jar = new Map();
+    const p1 = await reqJson('/api/login', { method: 'POST', token: jar, body: { pin } });
     assert.equal(p1.status, 200);
     const p2 = await reqJson('/api/login/confirmar-nome', {
       method: 'POST',
+      token: jar,
       body: { desafio_token: p1.json.desafio_token, nome },
     });
     assert.equal(p2.status, 200);
-    return p2.json.token;
+    return jar;
   }
 
   try {
@@ -68,8 +84,8 @@ test('dashboard do gerente traz novidades reais ordenadas do mais recente ao mai
     const tab = await db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='extintores_novidades'");
     assert.equal(tab.rows.length, 1);
 
-    const tokenGer = await autenticar('Carlos Silva', '1111');
-    const tokenOp = await autenticar('João Pereira', '2222');
+    const tokenGer = await autenticar('Carlos Silva', '111111');
+    const tokenOp = await autenticar('João Pereira', '222222');
 
     // Sem cadastros novos de operador, novidades inicia vazio (sem exemplos fixos)
     const dashIni = await reqJson('/api/gerente/dashboard', { token: tokenGer });
@@ -221,36 +237,52 @@ test('etapas 2, 3 e 4: RBAC Master/restrito, calendario, notificacoes unificadas
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  async function reqJson(caminho, { method = 'GET', token, body } = {}) {
+  function guardarCookies(res, jar) {
+    const lista = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie() : [];
+    for (const sc of lista) {
+      const [par] = String(sc).split(';');
+      const idx = par.indexOf('=');
+      if (idx > 0) jar.set(par.slice(0, idx).trim(), par.slice(idx + 1).trim());
+    }
+  }
+
+  async function reqJson(caminho, { method = 'GET', token: jar, body } = {}) {
+    const cookieStr = jar instanceof Map && jar.size
+      ? [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; ')
+      : '';
     const res = await fetch(baseUrl + caminho, {
       method,
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        'X-Requested-With': 'ExtinsulFetch',
+        ...(cookieStr ? { Cookie: cookieStr } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
+    if (jar instanceof Map) guardarCookies(res, jar);
     const json = await res.json();
     return { status: res.status, json };
   }
 
   async function autenticar(nome, pin) {
-    const p1 = await reqJson('/api/login', { method: 'POST', body: { pin } });
+    const jar = new Map();
+    const p1 = await reqJson('/api/login', { method: 'POST', token: jar, body: { pin } });
     assert.equal(p1.status, 200);
     const p2 = await reqJson('/api/login/confirmar-nome', {
       method: 'POST',
+      token: jar,
       body: { desafio_token: p1.json.desafio_token, nome },
     });
     assert.equal(p2.status, 200);
-    return p2.json;
+    return { token: jar, usuario: p2.json.usuario };
   }
 
   try {
-    const loginMaster = await autenticar('Carlos Silva', '1111');
+    const loginMaster = await autenticar('Carlos Silva', '111111');
     const tokenMaster = loginMaster.token;
     assert.equal(loginMaster.usuario.gerente_master, true);
 
-    const tokenOp = (await autenticar('João Pereira', '2222')).token;
+    const tokenOp = (await autenticar('João Pereira', '222222')).token;
 
     // 1. Nao pode remover o unico Gerente Master ativo
     const remMaster = await reqJson(`/api/gerente/funcionarios/${loginMaster.usuario.id}`, {
@@ -265,14 +297,14 @@ test('etapas 2, 3 e 4: RBAC Master/restrito, calendario, notificacoes unificadas
     });
     assert.equal(remMaster.status, 400);
 
-    // 2. Criar gerente restrito com APENAS mod_pecas e motorista indisponivel
+    // 2. Criar gerente restrito com APENAS mod_pecas e motorista indisponivel (novos PINs exigem 6+ dígitos)
     const criaRestrito = await reqJson('/api/gerente/funcionarios', {
       method: 'POST',
       token: tokenMaster,
       body: {
         nome: 'Gerente Pecas',
         perfil: 'gerente',
-        pin: '7777',
+        pin: '777777',
         codigo_apelido: 'GP01',
         gerente_master: false,
         permissoes: {
@@ -297,15 +329,15 @@ test('etapas 2, 3 e 4: RBAC Master/restrito, calendario, notificacoes unificadas
       body: {
         nome: 'Motorista Folga',
         perfil: 'motorista',
-        pin: '8888',
+        pin: '888888',
         codigo_apelido: 'MF01',
         disponivel: false,
       },
     });
     assert.equal(criaMotIndisp.status, 201);
 
-    const tokenRestrito = (await autenticar('Gerente Pecas', '7777')).token;
-    const tokenMotRoberto = (await autenticar('Roberto Almeida', '3333')).token;
+    const tokenRestrito = (await autenticar('Gerente Pecas', '777777')).token;
+    const tokenMotRoberto = (await autenticar('Roberto Almeida', '333333')).token;
 
     // Gerente restrito nao pode cadastrar extintor, acessar calendario, configurar email ou alterar permissoes
     const blockExt = await reqJson('/api/gerente/extintores', {
