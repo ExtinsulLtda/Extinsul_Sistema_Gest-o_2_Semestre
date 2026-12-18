@@ -26,7 +26,11 @@
   };
   Ex.irLogin = (motivo) => { location.href = RAIZ + 'index.html' + (motivo ? '?' + motivo + '=1' : ''); };
   Ex.irPainel = (perfil) => { location.href = RAIZ + perfil + '/index.html'; };
-  Ex.sair = () => { Ex.limparSessao(); Ex.irLogin(); };
+  Ex.sair = async () => {
+    try { await Ex.api('/logout', { method: 'POST', ignorarExpiracao: true }); } catch { /* ignora */ }
+    Ex.limparSessao();
+    Ex.irLogin();
+  };
 
   /* ---------- marca / nome da empresa ---------- */
   const CHAVE_EMPRESA = 'extinsul_empresa_nome';
@@ -72,11 +76,14 @@
     let r = null;
 
     for (let tent = 1; tent <= maxTentativas; tent += 1) {
-      const sessao = Ex.sessao();
       try {
         r = await fetch(url, {
           method: metodo,
-          headers: { 'Content-Type': 'application/json', ...(sessao ? { Authorization: 'Bearer ' + sessao.token } : {}) },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'ExtinsulFetch',
+          },
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
       } catch {
@@ -122,6 +129,13 @@
   /* ---------- formatação ---------- */
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   Ex.esc = esc;
+  Ex.fotoUrlSegura = (url) => {
+    const s = String(url ?? '').trim();
+    if (!s) return '';
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/i.test(s)) return s;
+    if (/^(\/|\.\.?\/)?[A-Za-z0-9._/-]+\.(png|jpe?g|webp)(\?[A-Za-z0-9_=&-]+)?$/i.test(s)) return s;
+    return '';
+  };
   Ex.hoje = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
   Ex.somaDias = (n, base) => {
     const d = new Date((base || Ex.hoje()) + 'T12:00:00Z');
@@ -336,17 +350,18 @@
     const v = valores[c.nome] ?? c.padrao ?? '';
     const id = 'f_' + c.nome;
     const cls = c.largura === 'cheio' ? ' cheio' : '';
+    const attrCampo = c.nome ? ` data-campo="${esc(c.nome)}"` : '';
     const obr = c.obrig ? ' required' : '';
     const rot = `${esc(c.rotulo)}${c.obrig ? ' *' : ''}`;
     if (c.tipo === 'checkbox') {
-      return `<div class="${cls.trim()} check"><input type="checkbox" id="${id}" name="${c.nome}"${v ? ' checked' : ''}><label for="${id}" style="margin:0">${esc(c.rotulo)}</label></div>`;
+      return `<div class="${cls.trim()} check"${attrCampo}><input type="checkbox" id="${id}" name="${c.nome}"${v ? ' checked' : ''}><label for="${id}" style="margin:0">${esc(c.rotulo)}</label></div>`;
     }
     let ctl;
     if (c.tipo === 'select') {
       const ops = (c.opcoes || []).map((o) => `<option value="${esc(o.v)}"${String(o.v) === String(v) ? ' selected' : ''}>${esc(o.t)}</option>`).join('');
-      ctl = `<select id="${id}" name="${c.nome}"${obr}><option value="">${c.obrig ? 'Selecione…' : (c.vazio || '—')}</option>${ops}</select>`;
+      ctl = `<select id="${id}" name="${c.nome}"${obr}${c.leitura ? ' disabled' : ''}><option value="">${c.obrig ? 'Selecione…' : (c.vazio || '—')}</option>${ops}</select>`;
     } else if (c.tipo === 'textarea') {
-      ctl = `<textarea id="${id}" name="${c.nome}" maxlength="${c.max || 300}"${obr} placeholder="${esc(c.placeholder || '')}">${esc(v)}</textarea>`;
+      ctl = `<textarea id="${id}" name="${c.nome}" maxlength="${c.max || 300}"${obr}${c.leitura ? ' readonly' : ''} placeholder="${esc(c.placeholder || '')}">${esc(v)}</textarea>`;
     } else {
       const at = [`type="${c.tipo || 'text'}"`, `id="${id}"`, `name="${c.nome}"`, `value="${esc(v)}"`, 'autocomplete="off"'];
       if (c.placeholder) at.push(`placeholder="${esc(c.placeholder)}"`);
@@ -360,14 +375,14 @@
       if (c.maiusculas) at.push('style="text-transform:uppercase"');
       ctl = `<input ${at.join(' ')}${obr}>`;
     }
-    return `<div class="${cls.trim()}"><label for="${id}">${rot}</label>${ctl}${c.ajuda ? `<div class="ajuda">${esc(c.ajuda)}</div>` : ''}</div>`;
+    return `<div class="${cls.trim()}"${attrCampo}><label for="${id}">${rot}</label>${ctl}${c.ajuda ? `<div class="ajuda">${esc(c.ajuda)}</div>` : ''}</div>`;
   }
 
   // Abre um formulário; resolve true se salvou, false se cancelou.
-  Ex.formModal = ({ titulo, campos, valores = {}, textoSalvar = 'Salvar', salvar, largo = false, aoMontar, introHTML = '' }) =>
+  Ex.formModal = ({ titulo, campos, valores = {}, textoSalvar = 'Salvar', salvar, validar, validarNativo = true, largo = false, aoMontar, introHTML = '' }) =>
     new Promise((resolve) => {
       const form = document.createElement('form');
-      form.noValidate = false;
+      form.noValidate = validarNativo === false;
       form.innerHTML = `${introHTML}<div class="form-grid">${campos.map((c) => campoHTML(c, valores)).join('')}</div>
         <div class="form-erro" style="display:none"></div><button type="submit" style="display:none"></button>`;
       const erroEl = form.querySelector('.form-erro');
@@ -391,7 +406,11 @@
         const btn = m.botoes[1];
         btn.disabled = true; erroEl.style.display = 'none';
         try {
-          await salvar(vals);
+          if (typeof validar === 'function') {
+            const msgErro = await validar(vals, form);
+            if (typeof msgErro === 'string' && msgErro) throw new Error(msgErro);
+          }
+          await salvar(vals, form);
           salvou = true; m.fechar();
         } catch (err) {
           erroEl.textContent = err.message; erroEl.style.display = 'block';
@@ -667,7 +686,7 @@
         <small class="mudo">A imagem é ajustada automaticamente antes de salvar, sem excluir fotos anteriores.</small>`;
     } else {
       caixa.className = 'campo cheio seletor-foto';
-      caixa.innerHTML = `<label>${rotulo}</label>
+      caixa.innerHTML = `<label>${esc(rotulo)}</label>
         <div class="seletor-botoes">
           <button type="button" class="btn btn-sm" data-sel="galeria">Galeria / arquivos</button>
           <button type="button" class="btn btn-sm" data-sel="camera">Tirar foto</button>
@@ -693,7 +712,9 @@
       const f = inp.files[0];
       if (!f) return;
       try {
-        imagem = await Ex.lerImagem(f);
+        const lida = Ex.fotoUrlSegura(await Ex.lerImagem(f));
+        if (!lida) throw new Error('Formato de imagem não suportado.');
+        imagem = lida;
         prev.src = imagem;
         if (wrapPrev) wrapPrev.style.display = 'block';
         else { prev.style.display = 'block'; if (rem) rem.style.display = ''; }
@@ -937,7 +958,9 @@
         comFotos ? Ex.api(`/${perfil}/extintores/${id}/fotos`) : Promise.resolve({ itens: [] }),
       ]);
       const e = d.extintor;
-      const fotos = Array.isArray(f.itens) ? f.itens : [];
+      const fotos = (Array.isArray(f.itens) ? f.itens : [])
+        .map((ft) => ({ ...ft, imagem: Ex.fotoUrlSegura(ft.imagem) }))
+        .filter((ft) => Boolean(ft.imagem));
       const podeEditar = perfil === 'gerente' && Ex.temPermissao('editar_extintor') && opcoes.permitirEditar !== false;
       let fotoAtual = 0;
 
@@ -1052,7 +1075,8 @@
           if (!x) return;
           const imgP = corpoEl.querySelector('#ger-previa-img-principal');
           const metaP = corpoEl.querySelector('#ger-previa-foto-meta');
-          if (imgP) imgP.src = x.imagem;
+          const urlSegura = Ex.fotoUrlSegura(x.imagem);
+          if (imgP && urlSegura) imgP.src = urlSegura;
           if (metaP) {
             metaP.innerHTML = `<strong>${esc(x.descricao || 'Foto do extintor')}</strong><span>${esc(Ex.fmtData(x.data) || '')}${x.operador ? ` · ${esc(x.operador)}` : ''}</span>`;
           }
@@ -1061,10 +1085,12 @@
         }
         if (ev.target.id === 'ger-previa-img-principal' && fotos[fotoAtual]) {
           const x = fotos[fotoAtual];
+          const urlSegura = Ex.fotoUrlSegura(x.imagem);
+          if (!urlSegura) return;
           Ex.modal({
             titulo: x.descricao || `Foto · ${e.codigo}`,
             largo: true,
-            corpo: `<img src="${esc(x.imagem)}" alt="" style="max-width:100%;max-height:78vh;display:block;margin:0 auto;border-radius:6px">`,
+            corpo: `<img src="${esc(urlSegura)}" alt="" style="max-width:100%;max-height:78vh;display:block;margin:0 auto;border-radius:6px">`,
             botoes: [{ texto: 'Fechar', aoClicar: (mm) => mm.fechar() }],
           });
         }
@@ -1082,7 +1108,9 @@
         comFotos ? Ex.api(`/${perfil}/extintores/${id}/fotos`) : Promise.resolve({ itens: [] }),
       ]);
       const e = d.extintor, eu = Ex.sessao() || {};
-      const fotos = f.itens;
+      const fotos = (Array.isArray(f.itens) ? f.itens : [])
+        .map((ft) => ({ ...ft, imagem: Ex.fotoUrlSegura(ft.imagem) }))
+        .filter((ft) => Boolean(ft.imagem));
       const historico = Array.isArray(d.historico) ? d.historico : [];
       const podeEditar = perfil === 'gerente' && Ex.temPermissao('editar_extintor') && opcoes.permitirEditar !== false;
       const podeAddFoto = perfil === 'operador' || (perfil === 'gerente' && Ex.temPermissao('editar_extintor'));
@@ -1103,7 +1131,7 @@
           <div style="grid-column:1/-1"><span>Endereço ${e.endereco_proprio ? 'do extintor' : '(fixo do cliente)'}</span>${esc(e.endereco_texto || '—')}
             ${e.endereco_texto ? `  ${Ex.linksRota(e.endereco_texto, { waze: perfil !== 'motorista' })}` : ''}</div></div>
         ${comFotos ? `<h4>Fotos (${fotos.length})</h4>${fotos.length ? `<div class="galeria">${fotos.map((x, i) => `<div class="foto-card">
-            <img src="${x.imagem}" alt="${esc(x.descricao || 'Foto do extintor')}" data-ampliar="${i}">
+            <img src="${esc(x.imagem)}" alt="${esc(x.descricao || 'Foto do extintor')}" data-ampliar="${i}">
             <div class="info"><strong>${esc(x.descricao || 'Sem descrição')}</strong>${Ex.fmtData(x.data)} · ${esc(x.operador || '')}
               ${podeExcluirFoto(x) ? `<div style="margin-top:6px"><button class="btn btn-sm btn-perigo" data-excluir-foto="${i}">Excluir</button></div>` : ''}</div></div>`).join('')}</div>` : '<div class="vazio">Nenhuma foto deste extintor.</div>'}` : ''}
         <h4>Últimas vistorias</h4>
@@ -1165,7 +1193,9 @@
         const am = ev.target.closest('[data-ampliar]');
         if (am) {
           const x = fotos[Number(am.dataset.ampliar)];
-          Ex.modal({ titulo: x.descricao || 'Foto', largo: true, corpo: `<img src="${x.imagem}" alt="" style="max-width:100%;border-radius:6px">`, botoes: [{ texto: 'Fechar', aoClicar: (mm) => mm.fechar() }] });
+          const urlSegura = x ? Ex.fotoUrlSegura(x.imagem) : '';
+          if (!urlSegura) return;
+          Ex.modal({ titulo: x.descricao || 'Foto', largo: true, corpo: `<img src="${esc(urlSegura)}" alt="" style="max-width:100%;border-radius:6px">`, botoes: [{ texto: 'Fechar', aoClicar: (mm) => mm.fechar() }] });
           return;
         }
         const ex = ev.target.closest('[data-excluir-foto]');
@@ -1318,9 +1348,20 @@
    * Ex.app({ perfil, paginas:{ nome: async (container, ctx) => {} }, padrao })
    * O menu usa <li data-pagina="nome" data-titulo="Título">; a rota é o hash (#nome).
    */
-  Ex.app = ({ perfil, paginas, padrao = 'inicio' }) => {
-    const sessao = Ex.sessao();
-    if (!sessao || !sessao.token) { Ex.irLogin(); return; }
+  Ex.app = async ({ perfil, paginas, padrao = 'inicio' }) => {
+    let sessao = Ex.sessao();
+    if (!sessao || !sessao.id || !sessao.perfil) {
+      try {
+        const d = await Ex.api('/eu', { ignorarExpiracao: true });
+        if (!d || !d.usuario || !d.usuario.perfil) { Ex.irLogin(); return; }
+        if (d.empresa_nome) Ex.atualizarNomeEmpresa(d.empresa_nome);
+        sessao = { ...d.usuario };
+        Ex.salvarSessao(sessao, false);
+      } catch {
+        Ex.irLogin();
+        return;
+      }
+    }
     if (sessao.perfil !== perfil) { Ex.irPainel(sessao.perfil); return; }
 
     Ex.atualizarNomeEmpresa(Ex.obterNomeEmpresa());

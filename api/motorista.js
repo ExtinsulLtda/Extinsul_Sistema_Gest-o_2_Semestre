@@ -18,9 +18,25 @@ r.use(exige('motorista'));
 
 const LIMITE_ROTAS_ATIVAS = 15;
 const LIMITE_VISITAS_CLIENTE = 10;
+const MOTIVOS_VISITA = ['Fechado', 'Sem responsável', 'Recusou coleta', 'Endereço errado', 'Outro'];
 
 const contar = async (sql, args) => Number((await db.execute({ sql, args })).rows[0].n);
-const hhmm = () => new Date().toLocaleTimeString('pt-BR', { timeZone: U.TZ, hour: '2-digit', minute: '2-digit', hour12: false });
+const hhmm = () => new Date().toLocaleTimeString('en-GB', { timeZone: U.TZ, hour: '2-digit', minute: '2-digit', hour12: false }).replace(/^24:/, '00:');
+
+async function clienteVinculadoAoMotorista(motoristaId, clienteId) {
+  const rs = await db.execute({
+    sql: `SELECT 1 FROM clientes c
+          WHERE c.id = ?
+            AND (
+              EXISTS (SELECT 1 FROM ordens_servico o WHERE o.cliente_id = c.id AND o.motorista_id = ?)
+              OR EXISTS (SELECT 1 FROM extintores_envios_motorista ev JOIN extintores e ON e.id = ev.extintor_id WHERE e.cliente_id = c.id AND ev.motorista_id = ?)
+              OR EXISTS (SELECT 1 FROM reservas_emprestimos re WHERE re.cliente_id = c.id AND re.motorista_id = ?)
+              OR EXISTS (SELECT 1 FROM motorista_visitas_clientes mv WHERE mv.cliente_id = c.id AND mv.motorista_id = ?)
+            )`,
+    args: [clienteId, motoristaId, motoristaId, motoristaId, motoristaId],
+  });
+  return rs.rows.length > 0;
+}
 
 function brData(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
@@ -157,8 +173,9 @@ async function carregarPedidosUnificados(motoristaId) {
     db.execute({
       sql: `SELECT v.id, v.cliente_id, v.origem, v.origem_id, v.data, v.hora, v.motivo, v.observacao, v.criado_em
             FROM motorista_visitas_clientes v
+            WHERE v.motorista_id = ?
             ORDER BY v.id DESC`,
-      args: [],
+      args: [motoristaId],
     }),
     carregarStatusPersonalizados(motoristaId),
   ]);
@@ -666,8 +683,37 @@ r.put('/rota/ativar-lote', wrap(async (req, res) => {
   res.json({ ok: true, total_ativas: totalFuturo });
 }));
 
+function pedidoContemDestino(lista, endereco, destinoCoords) {
+  const chave = endereco ? RotasSrv.normalizarEnderecoChave(endereco) : '';
+  const temCoords = Array.isArray(destinoCoords)
+    && destinoCoords.length === 2
+    && Number.isFinite(Number(destinoCoords[0]))
+    && Number.isFinite(Number(destinoCoords[1]));
+  const dLat = temCoords ? Number(destinoCoords[0]) : null;
+  const dLon = temCoords ? Number(destinoCoords[1]) : null;
+
+  return lista.some((p) => {
+    if (chave) {
+      if (RotasSrv.normalizarEnderecoChave(p.endereco_texto) === chave) return true;
+      if (Array.isArray(p.destinos) && p.destinos.some((d) => RotasSrv.normalizarEnderecoChave(d.endereco_texto) === chave)) {
+        return true;
+      }
+    }
+    if (temCoords && Array.isArray(p.coords) && p.coords.length === 2) {
+      if (Math.abs(Number(p.coords[0]) - dLat) < 0.002 && Math.abs(Number(p.coords[1]) - dLon) < 0.002) {
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
 r.post('/rotas/geocodificar', wrap(async (req, res) => {
   const endereco = texto((req.body || {}).endereco, { nome: 'Endereço', obrig: true, max: 300 });
+  const { lista } = await carregarPedidosUnificados(req.user.id);
+  if (!pedidoContemDestino(lista, endereco, null)) {
+    throw new HttpErro(403, 'Endereço não vinculado aos seus pedidos.');
+  }
   const resGeo = await RotasSrv.geocodificarEndereco(endereco);
   if (!resGeo) return res.json({ encontrado: false });
   res.json({ encontrado: true, ...resGeo });
@@ -675,10 +721,15 @@ r.post('/rotas/geocodificar', wrap(async (req, res) => {
 
 r.post('/rotas/trajeto', wrap(async (req, res) => {
   const b = req.body || {};
+  const enderecoDestino = b.endereco ? texto(b.endereco, { nome: 'Endereço', max: 300 }) : null;
+  const { lista } = await carregarPedidosUnificados(req.user.id);
+  if (!pedidoContemDestino(lista, enderecoDestino, b.destino)) {
+    throw new HttpErro(403, 'Destino não vinculado aos seus pedidos.');
+  }
   const resultado = await RotasSrv.calcularTrajeto({
     origem: b.origem,
     destino: b.destino,
-    enderecoDestino: b.endereco ? String(b.endereco).trim() : null,
+    enderecoDestino,
   });
   res.json(resultado);
 }));
@@ -759,7 +810,7 @@ r.put('/pedidos/:origem/:id/analisar', wrap(async (req, res) => {
     { acao: 'iniciar_servico', detalhe: 'Serviço iniciado e enviado para o minimapa' }
   );
   if (origem === 'envio') {
-    await db.execute({ sql: 'UPDATE extintores_envios_motorista SET lida_em = COALESCE(lida_em, ?) WHERE id = ?', args: [agoraLocalISO(), id] });
+    await db.execute({ sql: 'UPDATE extintores_envios_motorista SET lida_em = COALESCE(lida_em, ?) WHERE id = ? AND motorista_id = ?', args: [agoraLocalISO(), id, req.user.id] });
   }
   res.json({ ok: true, decisao: 'iniciado', em_rota_ativa: true, status_codigo: novoStatus });
 }));
@@ -846,20 +897,35 @@ r.delete('/status-personalizados/:id', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+function normalizarMotivoVisita(body = {}) {
+  const raw = texto(body.motivo, { nome: 'Motivo da visita', obrig: true, max: 160 });
+  if (MOTIVOS_VISITA.includes(raw) && raw !== 'Outro') return raw;
+  if (raw === 'Outro') {
+    const outro = texto(body.motivo_outro, { nome: 'Outro motivo', obrig: true, max: 120 });
+    return `Outro: ${outro}`;
+  }
+  if (/^Outro:\s*/i.test(raw)) {
+    const desc = raw.replace(/^Outro:\s*/i, '').trim();
+    if (!desc) throw new HttpErro(400, 'Descreva o motivo em "Outro".');
+    return `Outro: ${desc}`.slice(0, 160);
+  }
+  throw new HttpErro(400, 'Selecione um motivo válido da lista.');
+}
+
 /* ================= VISITAS / CONFIRMAR PRESENÇA (MÁX 10 POR CLIENTE) ================= */
 async function registrarVisitaCliente({ motoristaId, clienteId, origem = null, origemId = null, body }) {
   const cliRs = await db.execute({ sql: 'SELECT id, nome FROM clientes WHERE id = ?', args: [clienteId] });
   if (!cliRs.rows.length) throw new HttpErro(404, 'Cliente não encontrado.');
 
-  const totalAtual = await contar('SELECT COUNT(*) AS n FROM motorista_visitas_clientes WHERE cliente_id = ?', [clienteId]);
+  const totalAtual = await contar('SELECT COUNT(*) AS n FROM motorista_visitas_clientes WHERE cliente_id = ? AND motorista_id = ?', [clienteId, motoristaId]);
   if (totalAtual >= LIMITE_VISITAS_CLIENTE) {
     throw new HttpErro(409, `Limite máximo de ${LIMITE_VISITAS_CLIENTE} visitas por cliente atingido (${cliRs.rows[0].nome}). Não é possível registrar a 11ª visita.`);
   }
 
   const dt = data(body.data, { nome: 'Data da visita', obrig: true });
   const hr = hora(body.hora, { nome: 'Hora da visita', obrig: true });
-  const motivo = texto(body.motivo, { nome: 'Motivo da visita', obrig: true, max: 160 });
-  const observacao = texto(body.observacao, { nome: 'Observação', max: 350 });
+  const motivo = normalizarMotivoVisita(body);
+  const observacao = texto(body.observacao, { nome: 'Anotação', max: 350 });
 
   const ins = await db.execute({
     sql: `INSERT INTO motorista_visitas_clientes(cliente_id, motorista_id, origem, origem_id, data, hora, motivo, observacao, criado_em)
@@ -897,6 +963,9 @@ r.post('/pedidos/:origem/:id/visitas', wrap(async (req, res) => {
 
 r.post('/clientes/:id/visitas', wrap(async (req, res) => {
   const clienteId = inteiro(req.params.id, { obrig: true, nome: 'Cliente', min: 1 });
+  if (!(await clienteVinculadoAoMotorista(req.user.id, clienteId))) {
+    throw new HttpErro(403, 'Cliente não vinculado a este motorista.');
+  }
   const visita = await registrarVisitaCliente({
     motoristaId: req.user.id,
     clienteId,
@@ -1269,7 +1338,10 @@ r.get('/clientes', wrap(async (req, res) => {
             ORDER BY c.nome ASC`,
       args: [req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id, req.user.id],
     }),
-    db.execute('SELECT id, cliente_id, data, hora, motivo, observacao, criado_em FROM motorista_visitas_clientes ORDER BY id DESC'),
+    db.execute({
+      sql: 'SELECT id, cliente_id, data, hora, motivo, observacao, criado_em FROM motorista_visitas_clientes WHERE motorista_id = ? ORDER BY id DESC',
+      args: [req.user.id],
+    }),
     db.execute({
       sql: `SELECT DISTINCT e.id, e.codigo, e.tipo, e.cliente_id, COALESCE(e.data_vencimento, e.proxima_vistoria) AS data_vencimento
             FROM extintores_envios_motorista ev
@@ -1331,7 +1403,17 @@ r.get('/clientes', wrap(async (req, res) => {
 }));
 
 r.get('/clientes/busca-opcoes', wrap(async (req, res) => {
-  const rs = await db.execute('SELECT id, nome, bairro, cidade FROM clientes ORDER BY nome ASC LIMIT 500');
+  const rs = await db.execute({
+    sql: `SELECT c.id, c.nome, c.bairro, c.cidade
+          FROM clientes c
+          WHERE EXISTS (SELECT 1 FROM ordens_servico o WHERE o.cliente_id = c.id AND o.motorista_id = ?)
+             OR EXISTS (SELECT 1 FROM extintores_envios_motorista ev JOIN extintores e ON e.id = ev.extintor_id WHERE e.cliente_id = c.id AND ev.motorista_id = ?)
+             OR EXISTS (SELECT 1 FROM reservas_emprestimos re WHERE re.cliente_id = c.id AND re.motorista_id = ?)
+             OR EXISTS (SELECT 1 FROM motorista_visitas_clientes mv WHERE mv.cliente_id = c.id AND mv.motorista_id = ?)
+          ORDER BY c.nome ASC
+          LIMIT 500`,
+    args: [req.user.id, req.user.id, req.user.id, req.user.id],
+  });
   res.json({ itens: linhas(rs) });
 }));
 
@@ -1339,6 +1421,9 @@ r.put('/clientes/:id', wrap(async (req, res) => {
   const id = inteiro(req.params.id, { obrig: true, nome: 'Cliente', min: 1 });
   const curRs = await db.execute({ sql: 'SELECT * FROM clientes WHERE id = ?', args: [id] });
   if (!curRs.rows.length) throw new HttpErro(404, 'Cliente não encontrado.');
+  if (!(await clienteVinculadoAoMotorista(req.user.id, id))) {
+    throw new HttpErro(403, 'Cliente não vinculado a este motorista.');
+  }
   const cur = curRs.rows[0];
   const b = req.body || {};
 
@@ -1349,6 +1434,9 @@ r.put('/clientes/:id', wrap(async (req, res) => {
   }
   const telefone = b.telefone !== undefined ? texto(b.telefone, { nome: 'Telefone', max: 30 }) : cur.telefone;
   const email = b.email !== undefined ? texto(b.email, { nome: 'E-mail', max: 100 }) : cur.email;
+  if (b.email !== undefined && email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    throw new HttpErro(400, 'E-mail inválido.');
+  }
   const end = (b.endereco !== undefined || b.cep !== undefined || b.bairro !== undefined || b.cidade !== undefined)
     ? U.endereco({
       cep: b.cep !== undefined ? b.cep : cur.cep,
@@ -1386,6 +1474,9 @@ r.delete('/clientes/:id', wrap(async (req, res) => {
   const id = inteiro(req.params.id, { obrig: true, nome: 'Cliente', min: 1 });
   const cur = await db.execute({ sql: 'SELECT id FROM clientes WHERE id = ?', args: [id] });
   if (!cur.rows.length) throw new HttpErro(404, 'Cliente não encontrado.');
+  if (!(await clienteVinculadoAoMotorista(req.user.id, id))) {
+    throw new HttpErro(403, 'Cliente não vinculado a este motorista.');
+  }
   await db.execute({ sql: 'UPDATE clientes SET arquivado_motorista = 1 WHERE id = ?', args: [id] });
   res.json({ ok: true });
 }));

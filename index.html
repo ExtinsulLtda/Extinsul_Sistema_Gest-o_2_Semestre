@@ -35,7 +35,7 @@
           <div class="field" id="field-pass">
             <label for="senha">PIN de acesso</label>
             <div class="input-shell">
-              <input type="password" id="senha" name="pin" placeholder="Digite seu PIN" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="current-password" aria-describedby="error-pass">
+              <input type="password" id="senha" name="pin" placeholder="Digite seu PIN" inputmode="numeric" pattern="[0-9]*" maxlength="12" autocomplete="current-password" aria-describedby="error-pass">
               <button type="button" class="toggle-pass" id="toggle-pass" aria-label="Mostrar PIN">
                 <svg id="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                 <svg id="eye-closed" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.4 21.4 0 0 1 5.06-5.94M9.9 4.24A10.6 10.6 0 0 1 12 4c7 0 11 7 11 7a21.4 21.4 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
@@ -115,12 +115,7 @@
   </div>
 </div>
 <script src="https://vlibras.gov.br/app/vlibras-plugin.js"></script>
-<script>
-  if (!window.__exVlibrasIniciado && window.VLibras) {
-    window.__exVlibrasIniciado = true;
-    new window.VLibras.Widget('https://vlibras.gov.br/app');
-  }
-</script>
+<script src="js/vlibras-init.js"></script>
 <!-- Fim do Widget VLibras -->
 
 <script src="js/common.js"></script>

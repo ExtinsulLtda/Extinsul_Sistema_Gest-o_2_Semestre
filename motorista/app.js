@@ -19,12 +19,12 @@
   function agoraBR() {
     const d = new Date();
     const data = d.toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-    const hora = d.toLocaleTimeString('pt-BR', {
+    const hora = d.toLocaleTimeString('en-GB', {
       timeZone: 'America/Sao_Paulo',
       hour: '2-digit',
       minute: '2-digit',
       hour12: false,
-    });
+    }).replace(/^24:/, '00:');
     return { data, hora };
   }
 
@@ -455,6 +455,14 @@
     }
   }
 
+  const MOTIVOS_PRESENCA = [
+    'Fechado',
+    'Sem responsável',
+    'Recusou coleta',
+    'Endereço errado',
+    'Outro',
+  ];
+
   async function abrirConfirmarPresenca({ clienteId, clienteNome, origem = null, origemId = null, visitasTotal = 0 }, aoConcluir) {
     if (visitasTotal >= 10) {
       Ex.toast('Este cliente já atingiu o limite máximo de 10 visitas registradas.', true);
@@ -465,31 +473,98 @@
     const ok = await Ex.formModal({
       titulo: `Confirmar presença · ${clienteNome}`,
       textoSalvar: 'Continuar',
-      introHTML: `<p class="mudo" style="margin-bottom:10px">Cliente #${clienteId} (${visitasTotal}/10 visitas registradas). Data e hora preenchidas com o horário atual, editáveis se necessário.</p>`,
-      valores: { data: ag.data, hora: ag.hora },
+      validarNativo: false,
+      introHTML: `<p class="mudo" style="margin-bottom:10px">Histórico de visitas: <strong>${visitasTotal}/10</strong>. Data e hora vêm preenchidas automaticamente e podem ser editadas.</p>`,
+      valores: {
+        cliente_nome: clienteNome,
+        cliente_id_exibicao: `#${clienteId}`,
+        data: ag.data,
+        hora: ag.hora,
+        motivo: '',
+        motivo_outro: '',
+        observacao: '',
+      },
       campos: [
-        { nome: 'data', rotulo: 'Data', tipo: 'date', obrig: true },
-        { nome: 'hora', rotulo: 'Hora', tipo: 'time', obrig: true },
-        { nome: 'motivo', rotulo: 'Motivo da visita', obrig: true, max: 160, largura: 'cheio', placeholder: 'Ex.: Vistoria no local, retorno sem responsável...' },
-        { nome: 'observacao', rotulo: 'Observação (opcional)', tipo: 'textarea', max: 350, largura: 'cheio' },
+        { nome: 'cliente_nome', rotulo: 'Cliente', leitura: true },
+        { nome: 'cliente_id_exibicao', rotulo: 'ID do cliente', leitura: true },
+        { nome: 'data', rotulo: 'Data da visita', tipo: 'date', obrig: true },
+        { nome: 'hora', rotulo: 'Hora da visita', tipo: 'time', obrig: true },
+        {
+          nome: 'motivo',
+          rotulo: 'Motivo de não ter conseguido buscar o extintor',
+          tipo: 'select',
+          obrig: true,
+          largura: 'cheio',
+          opcoes: MOTIVOS_PRESENCA.map((t) => ({ v: t, t })),
+        },
+        {
+          nome: 'motivo_outro',
+          rotulo: 'Descreva o motivo (Outro)',
+          max: 120,
+          largura: 'cheio',
+          placeholder: 'Informe o motivo observado no local',
+        },
+        { nome: 'observacao', rotulo: 'Anotação (opcional)', tipo: 'textarea', max: 350, largura: 'cheio', placeholder: 'Detalhes opcionais sobre a tentativa de coleta...' },
       ],
+      aoMontar: (form) => {
+        const selMotivo = form.elements.motivo;
+        const wrapOutro = form.querySelector('[data-campo="motivo_outro"]');
+        const inpOutro = form.elements.motivo_outro;
+        const alternarOutro = (focar = false) => {
+          const ehOutro = selMotivo && selMotivo.value === 'Outro';
+          if (wrapOutro) wrapOutro.style.display = ehOutro ? '' : 'none';
+          if (!ehOutro && inpOutro) inpOutro.value = '';
+          if (ehOutro && focar && inpOutro) inpOutro.focus();
+        };
+        if (selMotivo) {
+          selMotivo.addEventListener('change', () => alternarOutro(true));
+        }
+        alternarOutro(false);
+      },
+      validar: (v, form) => {
+        if (!v.data || !/^\d{4}-\d{2}-\d{2}$/.test(v.data)) {
+          if (form.elements.data) form.elements.data.focus();
+          return 'Informe uma data válida para a visita.';
+        }
+        if (!v.hora || !/^\d{2}:\d{2}$/.test(v.hora)) {
+          if (form.elements.hora) form.elements.hora.focus();
+          return 'Informe uma hora válida para a visita.';
+        }
+        if (!v.motivo) {
+          if (form.elements.motivo) form.elements.motivo.focus();
+          return 'Selecione o motivo de não ter conseguido buscar o extintor.';
+        }
+        if (v.motivo === 'Outro' && !v.motivo_outro) {
+          const wrapOutro = form.querySelector('[data-campo="motivo_outro"]');
+          if (wrapOutro) wrapOutro.style.display = '';
+          if (form.elements.motivo_outro) form.elements.motivo_outro.focus();
+          return 'Descreva o motivo no campo "Outro".';
+        }
+        return '';
+      },
       salvar: (v) => {
-        dadosPreenchidos = v;
+        dadosPreenchidos = {
+          data: v.data,
+          hora: v.hora,
+          motivo: v.motivo,
+          ...(v.motivo === 'Outro' ? { motivo_outro: v.motivo_outro } : {}),
+          observacao: v.observacao || '',
+        };
         return Promise.resolve(true);
       },
     });
     if (!ok || !dadosPreenchidos) return;
 
-    const conf = await Ex.confirmar(
-      `Confirmar registro de presença em ${fmtData(dadosPreenchidos.data)} às ${dadosPreenchidos.hora} para ${clienteNome}?`,
-      { titulo: 'Confirmar?', textoOk: 'Confirmar' }
-    );
+    const conf = await Ex.confirmar('Confirmar registro?', {
+      titulo: 'Confirmar presença',
+      textoOk: 'Sim',
+    });
     if (!conf) return;
 
     try {
       const endpoint = origem && origemId ? `/pedidos/${origem}/${origemId}/visitas` : `/clientes/${clienteId}/visitas`;
       const res = await api(endpoint, { method: 'POST', body: dadosPreenchidos });
-      Ex.toast(`Presença registrada (${res.visitas_total}/10 visitas).`);
+      Ex.toast('Presença registrada');
       if (aoConcluir) await aoConcluir(res);
     } catch (err) {
       Ex.toast(err.message, true);
@@ -1142,7 +1217,7 @@
                 ${opsCustom.replace(`value="${selAtual}"`, `value="${selAtual}" selected`)}
               </select>
 
-              <button type="button" class="btn btn-primario" data-ped-presenca="${esc(p.chave)}" ${p.visitas_total >= 10 ? 'disabled' : ''}>
+              <button type="button" class="btn btn-primario mot-btn-presenca" data-ped-presenca="${esc(p.chave)}">
                 Confirmar presença (${p.visitas_total}/10)
               </button>
 
@@ -1424,7 +1499,7 @@
               <button type="button" class="btn btn-sm btn-verde" data-cli-sit="${c.id}">
                 ${c.situacao_motorista === 'resolvido' ? 'Reabrir (Pendente)' : 'Marcar Resolvido'}
               </button>
-              <button type="button" class="btn btn-sm" data-cli-presenca="${c.id}" ${c.visitas_total >= 10 ? 'disabled' : ''}>
+              <button type="button" class="btn btn-sm" data-cli-presenca="${c.id}">
                 Presença (${c.visitas_total}/10)
               </button>
               <button type="button" class="btn btn-sm" data-cli-arq="${c.id}">

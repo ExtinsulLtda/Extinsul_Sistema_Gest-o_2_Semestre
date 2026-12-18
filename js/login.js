@@ -39,20 +39,21 @@
   let timerId = null;
   let enviando = false;
 
-  // Se já existe sessão completa válida no servidor, vai direto para o painel
+  // Se já existe cookie HttpOnly válido no servidor, redireciona direto para o painel
   const atual = Ex.sessao();
-  if (atual && atual.token && atual.perfil) {
-    Ex.api('/eu', { ignorarExpiracao: true })
-      .then((d) => {
-        if (d && d.usuario && d.usuario.perfil) Ex.irPainel(d.usuario.perfil);
-      })
-      .catch((err) => {
-        Ex.limparSessao();
-        if (err && err.status === 401 && !new URLSearchParams(location.search).has('expirou')) {
-          definirStatus('Sua sessão expirou. Informe seu PIN novamente.', 'info');
-        }
-      });
-  }
+  Ex.api('/eu', { ignorarExpiracao: true })
+    .then((d) => {
+      if (d && d.usuario && d.usuario.perfil) {
+        Ex.salvarSessao({ id: d.usuario.id, nome: d.usuario.nome, perfil: d.usuario.perfil }, Boolean(localStorage.getItem('extinsul_sessao')));
+        Ex.irPainel(d.usuario.perfil);
+      }
+    })
+    .catch((err) => {
+      Ex.limparSessao();
+      if (atual && atual.id && err && err.status === 401 && !new URLSearchParams(location.search).has('expirou')) {
+        definirStatus('Sua sessão expirou. Informe seu PIN novamente.', 'info');
+      }
+    });
 
   if (new URLSearchParams(location.search).has('expirou')) {
     definirStatus('Sua sessão expirou. Informe seu PIN novamente.', 'info');
@@ -283,13 +284,13 @@
     try {
       const d = await Ex.api('/login/confirmar-nome', {
         method: 'POST',
-        body: { desafio_token: desafioToken, nome },
+        body: { desafio_token: desafioToken, nome, lembrar: Boolean(rememberBox.checked) },
       });
       passField.value = '';
       nomeField.value = '';
       desafioToken = null;
       Ex.salvarSessao(
-        { token: d.token, id: d.usuario.id, nome: d.usuario.nome, perfil: d.usuario.perfil },
+        { id: d.usuario.id, nome: d.usuario.nome, perfil: d.usuario.perfil },
         rememberBox.checked,
       );
       if (d.empresa_nome && Ex.atualizarNomeEmpresa) {

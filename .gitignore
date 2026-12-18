@@ -3,6 +3,17 @@ node_modules/
 .env.local
 .env.*.local
 .dev.vars
+.dev.vars.*
+.wrangler/
 public/
 .vercel/
 *.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.pem
+*.key
+db/*.db*
+

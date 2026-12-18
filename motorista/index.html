@@ -63,14 +63,7 @@
   </div>
 </div>
 <script src="https://vlibras.gov.br/app/vlibras-plugin.js"></script>
-<script>
-  try {
-    if (!window.__exVlibrasIniciado && window.VLibras && window.VLibras.Widget) {
-      window.__exVlibrasIniciado = true;
-      new window.VLibras.Widget('https://vlibras.gov.br/app');
-    }
-  } catch { /* falha isolada do widget externo */ }
-</script>
+<script src="../js/vlibras-init.js"></script>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="../js/common.js"></script>

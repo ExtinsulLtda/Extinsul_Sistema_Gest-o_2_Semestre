@@ -1,4 +1,4 @@
-// Autenticação em duas etapas (PIN + confirmação do nome), sessão assinada e bloqueio progressivo persistido
+// Autenticação em duas etapas (PIN + confirmação do nome), cookie HttpOnly assinado, revogação real e bloqueio progressivo persistido
 const crypto = require('crypto');
 const express = require('express');
 const db = require('./db');
@@ -41,12 +41,82 @@ async function garantirSegredo() {
 
 const TOKEN_TTL_MS = 8 * 60 * 60 * 1000;   // 8 horas (sessão completa)
 const DESAFIO_TTL_MS = 5 * 60 * 1000;      // 5 minutos (etapa intermediária)
+const DISP_TTL_SEG = 30 * 24 * 60 * 60;    // 30 dias para marcador HMAC de dispositivo
+
+const COOKIE_SESSAO = 'extinsul_token';
+const COOKIE_DISP = 'extinsul_dev';
 
 const MAX_FALHAS = 3;
+const MAX_FALHAS_GLOBAL = 15;
 const BLOQUEIO_1_MS = 2 * 60 * 1000;       // 1º bloqueio: 2 minutos
 const BLOQUEIO_2_MS = 5 * 60 * 1000;       // 2º bloqueio: 5 minutos
 const DECAIMENTO_MS = 60 * 60 * 1000;      // 1 hora sem falhas reinicia o nível progressivo
 const MSG_BLOQUEIO = 'Você atingiu o limite de tentativas de acesso. Aguarde o tempo indicado antes de tentar novamente.';
+
+const PIN_LOGIN_REGEX = /^\d{4,12}$/;
+const PIN_NOVO_REGEX = /^\d{6,12}$/;
+const PIN_REGEX = PIN_NOVO_REGEX;
+
+/* ---------- Cookies HttpOnly seguros ---------- */
+function lerCookies(req) {
+  const out = {};
+  const raw = req && req.headers && req.headers.cookie;
+  if (!raw) return out;
+  String(raw).split(';').forEach((par) => {
+    const idx = par.indexOf('=');
+    if (idx <= 0) return;
+    const nome = par.slice(0, idx).trim();
+    const val = par.slice(idx + 1).trim();
+    if (!nome) return;
+    try { out[nome] = decodeURIComponent(val); } catch { out[nome] = val; }
+  });
+  return out;
+}
+
+function ehRequisicaoHttps(req) {
+  if (!req) return false;
+  if (req.secure) return true;
+  const proto = String((req.headers && req.headers['x-forwarded-proto']) || '').split(',')[0].trim().toLowerCase();
+  if (proto === 'https') return true;
+  const orig = String((req.headers && (req.headers.origin || req.headers.referer)) || '').toLowerCase();
+  return orig.startsWith('https://');
+}
+
+function anexarSetCookie(res, cookieStr) {
+  const atual = res.getHeader('Set-Cookie');
+  if (!atual) {
+    res.setHeader('Set-Cookie', cookieStr);
+  } else if (Array.isArray(atual)) {
+    res.setHeader('Set-Cookie', [...atual, cookieStr]);
+  } else {
+    res.setHeader('Set-Cookie', [atual, cookieStr]);
+  }
+}
+
+function atributosCookieSeguros(req, { maxAgeSeg = null } = {}) {
+  const partes = ['Path=/', 'HttpOnly'];
+  if (maxAgeSeg !== null && Number.isFinite(maxAgeSeg)) {
+    partes.push(`Max-Age=${Math.max(0, Math.floor(maxAgeSeg))}`);
+  }
+  if (ehRequisicaoHttps(req)) {
+    partes.push('Secure', 'SameSite=None');
+  } else {
+    partes.push('SameSite=Lax');
+  }
+  return partes.join('; ');
+}
+
+function definirCookieSessao(req, res, token, lembrar = false) {
+  const attrs = atributosCookieSeguros(req, {
+    maxAgeSeg: lembrar ? Math.floor(TOKEN_TTL_MS / 1000) : null,
+  });
+  anexarSetCookie(res, `${COOKIE_SESSAO}=${encodeURIComponent(token)}; ${attrs}`);
+}
+
+function limparCookieSessao(req, res) {
+  const attrs = atributosCookieSeguros(req, { maxAgeSeg: 0 });
+  anexarSetCookie(res, `${COOKIE_SESSAO}=; ${attrs}`);
+}
 
 /* ---------- PIN ---------- */
 function hashPin(pin) {
@@ -54,6 +124,7 @@ function hashPin(pin) {
   const h = crypto.scryptSync(String(pin), salt, 64, { N: 16384, r: 8, p: 1 });
   return salt.toString('hex') + ':' + h.toString('hex');
 }
+
 function verificaPin(pin, armazenado) {
   try {
     const raw = String(armazenado || '').trim();
@@ -87,8 +158,8 @@ function verificaPin(pin, armazenado) {
       return calc.length === esperado.length && crypto.timingSafeEqual(calc, esperado);
     }
 
-    // Formato 3: legado em texto puro (4 a 8 dígitos inseridos manualmente no banco)
-    if (/^\d{4,8}$/.test(raw) && /^\d{4,8}$/.test(pinStr)) {
+    // Formato 3: legado em texto puro (convertido para hash no primeiro uso/migração)
+    if (PIN_LOGIN_REGEX.test(raw) && PIN_LOGIN_REGEX.test(pinStr)) {
       const a = Buffer.from(pinStr, 'utf8');
       const b = Buffer.from(raw, 'utf8');
       return a.length === b.length && crypto.timingSafeEqual(a, b);
@@ -99,28 +170,11 @@ function verificaPin(pin, armazenado) {
     return false;
   }
 }
+
 // O login identifica o usuário pelo PIN; por isso ele precisa ser único.
 async function pinEmUso(pin, ignorarId = null) {
   const r = await db.execute('SELECT id, pin_hash FROM usuarios');
-  return r.rows.some((u) => u.id !== ignorarId && verificaPin(pin, u.pin_hash));
-}
-const PIN_REGEX = /^\d{4,8}$/;
-
-// PIN visível ao gerente: cópia cifrada (AES-256-GCM, chave derivada do SESSION_SECRET).
-const chavePin = () => crypto.createHash('sha256').update('pin-v1:' + segredo()).digest();
-function cifraPin(pin) {
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', chavePin(), iv);
-  const enc = Buffer.concat([c.update(String(pin), 'utf8'), c.final()]);
-  return [iv, c.getAuthTag(), enc].map((b) => b.toString('hex')).join(':');
-}
-function decifraPin(txt) {
-  try {
-    const [iv, tag, enc] = String(txt || '').split(':').map((h) => Buffer.from(h, 'hex'));
-    const d = crypto.createDecipheriv('aes-256-gcm', chavePin(), iv);
-    d.setAuthTag(tag);
-    return Buffer.concat([d.update(enc), d.final()]).toString('utf8');
-  } catch { return null; }
+  return r.rows.some((u) => Number(u.id) !== Number(ignorarId) && verificaPin(pin, u.pin_hash));
 }
 
 /* ---------- confirmação de nome (1º nome ou nome completo, sem diferenciar maiúsculas) ---------- */
@@ -159,6 +213,26 @@ function le(token) {
   } catch { return null; }
 }
 
+function obterOuCriarDispositivo(req, res) {
+  const cookies = lerCookies(req);
+  const existente = cookies[COOKIE_DISP];
+  if (existente) {
+    const payload = le(existente);
+    if (payload && payload.tipo === 'dev' && typeof payload.did === 'string' && payload.did.length >= 12) {
+      return payload.did;
+    }
+  }
+  const did = crypto.randomUUID();
+  const tokDev = assina({
+    tipo: 'dev',
+    did,
+    exp: Date.now() + DISP_TTL_SEG * 1000,
+  });
+  const attrs = atributosCookieSeguros(req, { maxAgeSeg: DISP_TTL_SEG });
+  anexarSetCookie(res, `${COOKIE_DISP}=${encodeURIComponent(tokDev)}; ${attrs}`);
+  return did;
+}
+
 async function montarUsuarioSessao(row, id) {
   let recebeAlertasPecas = null;
   if (row.perfil === 'gerente') {
@@ -185,21 +259,46 @@ async function montarUsuarioSessao(row, id) {
   };
 }
 
-// Middleware: exige sessão completa válida (rejeita token intermediário da Etapa 1) e perfil autorizado
+async function revogarJti(jti, expiraEm) {
+  if (!jti) return;
+  await garantirTabelaTentativas();
+  const agora = Date.now();
+  await db.execute({
+    sql: 'INSERT OR IGNORE INTO auth_tokens_revogados(jti, expira_em, revogado_em) VALUES (?, ?, ?)',
+    args: [String(jti), Number(expiraEm || agora + TOKEN_TTL_MS), agora],
+  });
+  await db.execute({ sql: 'DELETE FROM auth_tokens_revogados WHERE expira_em < ?', args: [agora] }).catch(() => {});
+}
+
+// Middleware: exige sessão completa válida em cookie HttpOnly e verifica revogação + versão de sessão
 function exige(...perfis) {
   return async (req, res, next) => {
     await garantirSegredo();
-    const h = req.headers.authorization || '';
-    const u = le(h.startsWith('Bearer ') ? h.slice(7) : '');
-    if (!u || u.tipo !== 'sessao') return res.status(401).json({ erro: 'Sessão inválida ou expirada.' });
+    const cookies = lerCookies(req);
+    const token = cookies[COOKIE_SESSAO] || '';
+    const u = le(token);
+    if (!u || u.tipo !== 'sessao' || !u.jti) {
+      return res.status(401).json({ erro: 'Sessão inválida ou expirada.' });
+    }
     try {
-      const r = await db.execute({
-        sql: 'SELECT nome, perfil, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json FROM usuarios WHERE id = ?',
-        args: [u.id],
-      });
+      await garantirTabelaTentativas();
+      const [revRs, r] = await Promise.all([
+        db.execute({ sql: 'SELECT 1 FROM auth_tokens_revogados WHERE jti = ?', args: [String(u.jti)] }),
+        db.execute({
+          sql: 'SELECT nome, perfil, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json, COALESCE(token_version, 1) AS token_version FROM usuarios WHERE id = ?',
+          args: [u.id],
+        }),
+      ]);
+      if (revRs.rows.length) {
+        return res.status(401).json({ erro: 'Sessão encerrada. Faça login novamente.' });
+      }
       const x = r.rows[0];
       if (!x || !x.ativo) return res.status(401).json({ erro: 'Usuário inativo.' });
+      if (Number(x.token_version || 1) !== Number(u.tv || 1)) {
+        return res.status(401).json({ erro: 'Sessão encerrada. Faça login novamente.' });
+      }
       req.user = await montarUsuarioSessao(x, u.id);
+      req.authPayload = u;
       if (perfis.length && !perfis.includes(x.perfil)) return res.status(403).json({ erro: 'Sem permissão.' });
       next();
     } catch (e) {
@@ -232,14 +331,16 @@ function exigeMaster() {
 
 /* ---------- controle persistido de tentativas e bloqueio progressivo ---------- */
 function obterIp(req) {
-  const cf = req.headers['cf-connecting-ip'];
-  if (cf) return String(cf).trim();
-  const xff = req.headers['x-forwarded-for'];
-  if (xff) return String(xff).split(',')[0].trim();
-  return String(req.ip || req.socket?.remoteAddress || 'desconhecido').trim();
+  // No Cloudflare Workers, cf-connecting-ip é injetado pela borda confiável; fora dele, usa somente o endereço do socket TCP (nunca cabeçalhos forjáveis X-Forwarded-For).
+  if (db.ehWorkers() && req.headers['cf-connecting-ip']) {
+    return String(req.headers['cf-connecting-ip']).trim();
+  }
+  return String(req.socket?.remoteAddress || req.ip || 'desconhecido').trim();
 }
 const chaveIp = (ip) => `ip:${ip}`;
+const chaveDev = (did) => `dev:${did}`;
 const chaveUser = (id) => `user:${Number(id)}`;
+const CHAVE_GLOBAL = 'global:login';
 
 let tabelaGarantida = false;
 async function garantirTabelaTentativas() {
@@ -247,7 +348,7 @@ async function garantirTabelaTentativas() {
   await db.batch([
     `CREATE TABLE IF NOT EXISTS auth_tentativas (
       chave_escopo        TEXT PRIMARY KEY,
-      tipo_escopo         TEXT NOT NULL CHECK (tipo_escopo IN ('ip','user')),
+      tipo_escopo         TEXT NOT NULL CHECK (tipo_escopo IN ('ip','dev','user','global')),
       usuario_id          INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
       falhas_consecutivas INTEGER NOT NULL DEFAULT 0 CHECK (falhas_consecutivas >= 0),
       nivel_bloqueio      INTEGER NOT NULL DEFAULT 0 CHECK (nivel_bloqueio IN (0, 1, 2)),
@@ -269,6 +370,12 @@ async function garantirTabelaTentativas() {
     )`,
     'CREATE INDEX IF NOT EXISTS idx_auth_logs_usuario ON auth_logs(usuario_id, criado_em)',
     'CREATE INDEX IF NOT EXISTS idx_auth_logs_criado ON auth_logs(criado_em)',
+    `CREATE TABLE IF NOT EXISTS auth_tokens_revogados (
+      jti         TEXT PRIMARY KEY,
+      expira_em   INTEGER NOT NULL,
+      revogado_em INTEGER NOT NULL
+    )`,
+    'CREATE INDEX IF NOT EXISTS idx_auth_tokens_rev_exp ON auth_tokens_revogados(expira_em)',
   ], 'write');
   const cols = await db.execute('PRAGMA table_info(auth_tentativas)');
   if (!cols.rows.some((c) => c.name === 'bloqueado_em')) {
@@ -323,12 +430,12 @@ async function lerEstado(chave, agora = Date.now()) {
   return { falhas, nivel, bloqueadoEm: null, bloqueadoAte: null, bloqueado: false, restanteSeg: 0 };
 }
 
-async function registrarFalha(chave, tipoEscopo, usuarioId = null, agora = Date.now()) {
+async function registrarFalha(chave, tipoEscopo, usuarioId = null, agora = Date.now(), limiteFalhas = MAX_FALHAS) {
   const atual = await lerEstado(chave, agora);
   if (atual.bloqueado) return atual;
 
   const novasFalhas = atual.falhas + 1;
-  if (novasFalhas >= MAX_FALHAS) {
+  if (novasFalhas >= limiteFalhas) {
     const novoNivel = atual.nivel >= 1 ? 2 : 1;
     const duracao = novoNivel === 1 ? BLOQUEIO_1_MS : BLOQUEIO_2_MS;
     const bloqueadoAte = agora + duracao;
@@ -374,6 +481,7 @@ async function registrarFalha(chave, tipoEscopo, usuarioId = null, agora = Date.
 async function limparTentativas(chaves) {
   await garantirTabelaTentativas();
   for (const ch of chaves) {
+    if (!ch) continue;
     await db.execute({ sql: 'DELETE FROM auth_tentativas WHERE chave_escopo = ?', args: [ch] });
   }
 }
@@ -388,10 +496,39 @@ function responderBloqueio(res, estado) {
   });
 }
 
-function maiorBloqueio(a, b) {
-  if (!a.bloqueado) return b;
-  if (!b.bloqueado) return a;
-  return a.restanteSeg >= b.restanteSeg ? a : b;
+function maiorBloqueio(...estados) {
+  let vencedor = { bloqueado: false, restanteSeg: 0, nivel: 0, bloqueadoAte: null };
+  for (const e of estados) {
+    if (!e || !e.bloqueado) continue;
+    if (!vencedor.bloqueado || e.restanteSeg > vencedor.restanteSeg) {
+      vencedor = e;
+    }
+  }
+  return vencedor;
+}
+
+async function registrarFalhaEscopos({ ip, devId, usuarioId = null, agora = Date.now() }) {
+  const kIp = chaveIp(ip);
+  const kDev = devId ? chaveDev(devId) : null;
+  const tarefas = [
+    registrarFalha(kIp, 'ip', usuarioId, agora, MAX_FALHAS),
+    registrarFalha(CHAVE_GLOBAL, 'global', null, agora, MAX_FALHAS_GLOBAL),
+  ];
+  if (kDev) tarefas.push(registrarFalha(kDev, 'dev', usuarioId, agora, MAX_FALHAS));
+  if (usuarioId != null) tarefas.push(registrarFalha(chaveUser(usuarioId), 'user', Number(usuarioId), agora, MAX_FALHAS));
+  const resps = await Promise.all(tarefas);
+  return maiorBloqueio(...resps);
+}
+
+async function verificarBloqueioAtivo({ ip, devId, usuarioId = null }) {
+  const leituras = [
+    lerEstado(chaveIp(ip)),
+    lerEstado(CHAVE_GLOBAL),
+  ];
+  if (devId) leituras.push(lerEstado(chaveDev(devId)));
+  if (usuarioId != null) leituras.push(lerEstado(chaveUser(usuarioId)));
+  const resps = await Promise.all(leituras);
+  return maiorBloqueio(...resps);
 }
 
 /* ---------- rotas ---------- */
@@ -399,7 +536,9 @@ const router = express.Router();
 
 // Consulta o status de bloqueio persistido para o contexto do cliente atual
 router.get('/login/status', wrap(async (req, res) => {
-  const est = await lerEstado(chaveIp(obterIp(req)));
+  await garantirSegredo();
+  const devId = obterOuCriarDispositivo(req, res);
+  const est = await verificarBloqueioAtivo({ ip: obterIp(req), devId });
   res.json({
     bloqueado: est.bloqueado,
     restante_seg: est.restanteSeg,
@@ -412,72 +551,53 @@ router.get('/login/status', wrap(async (req, res) => {
 router.post('/login', wrap(async (req, res) => {
   await garantirSegredo();
   const ip = obterIp(req);
-  const kIp = chaveIp(ip);
-  const estIp = await lerEstado(kIp);
-  if (estIp.bloqueado) {
-    await registrarLog({ etapa: 'pin', resultado: 'bloqueado', motivo: 'bloqueio_ip_ativo', origem: ip });
-    return responderBloqueio(res, estIp);
+  const devId = obterOuCriarDispositivo(req, res);
+  const est = await verificarBloqueioAtivo({ ip, devId });
+  if (est.bloqueado) {
+    await registrarLog({ etapa: 'pin', resultado: 'bloqueado', motivo: 'bloqueio_ativo', origem: ip });
+    return responderBloqueio(res, est);
   }
 
   const pin = String((req.body && req.body.pin) || '').trim();
   if (!pin) throw new HttpErro(400, 'Informe seu PIN.');
 
-  if (!PIN_REGEX.test(pin)) {
-    const novo = await registrarFalha(kIp, 'ip', null);
+  if (!PIN_LOGIN_REGEX.test(pin)) {
+    const bloq = await registrarFalhaEscopos({ ip, devId });
     await registrarLog({
       etapa: 'pin',
-      resultado: novo.bloqueado ? 'bloqueado' : 'falha',
-      motivo: novo.bloqueado ? 'limite_tentativas_pin' : 'pin_formato_invalido',
+      resultado: bloq.bloqueado ? 'bloqueado' : 'falha',
+      motivo: bloq.bloqueado ? 'limite_tentativas_pin' : 'pin_formato_invalido',
       origem: ip,
     });
-    if (novo.bloqueado) return responderBloqueio(res, novo);
-    throw new HttpErro(401, 'PIN incorreto.');
+    if (bloq.bloqueado) return responderBloqueio(res, bloq);
+    throw new HttpErro(401, 'PIN ou acesso inválido.');
   }
 
-  const r = await db.execute('SELECT id, nome, perfil, ativo, pin_hash, pin_cifrado FROM usuarios');
+  const r = await db.execute('SELECT id, nome, perfil, ativo, pin_hash FROM usuarios');
   const u = r.rows.find((x) => verificaPin(pin, x.pin_hash));
 
-  if (!u) {
-    const novo = await registrarFalha(kIp, 'ip', null);
+  if (!u || !u.ativo) {
+    const bloq = await registrarFalhaEscopos({ ip, devId, usuarioId: u ? u.id : null });
     await registrarLog({
+      usuarioId: u ? u.id : null,
       etapa: 'pin',
-      resultado: novo.bloqueado ? 'bloqueado' : 'falha',
-      motivo: novo.bloqueado ? 'limite_tentativas_pin' : 'pin_invalido',
+      resultado: bloq.bloqueado ? 'bloqueado' : 'falha',
+      motivo: bloq.bloqueado ? 'limite_tentativas_pin' : (u ? 'conta_inativa' : 'pin_invalido'),
       origem: ip,
     });
-    if (novo.bloqueado) return responderBloqueio(res, novo);
-    throw new HttpErro(401, 'PIN incorreto.');
+    if (bloq.bloqueado) return responderBloqueio(res, bloq);
+    throw new HttpErro(401, 'PIN ou acesso inválido.');
   }
 
-  const kUser = chaveUser(u.id);
-  const estUser = await lerEstado(kUser);
+  const estUser = await lerEstado(chaveUser(u.id));
   if (estUser.bloqueado) {
     await registrarLog({ usuarioId: u.id, etapa: 'pin', resultado: 'bloqueado', motivo: 'bloqueio_usuario_ativo', origem: ip });
     return responderBloqueio(res, estUser);
   }
 
-  if (!u.ativo) {
-    const novoIp = await registrarFalha(kIp, 'ip', Number(u.id));
-    const novoUser = await registrarFalha(kUser, 'user', Number(u.id));
-    const bloq = maiorBloqueio(novoIp, novoUser);
-    await registrarLog({
-      usuarioId: u.id,
-      etapa: 'pin',
-      resultado: bloq.bloqueado ? 'bloqueado' : 'falha',
-      motivo: bloq.bloqueado ? 'limite_tentativas_inativo' : 'conta_inativa',
-      origem: ip,
-    });
-    if (bloq.bloqueado) return responderBloqueio(res, bloq);
-    throw new HttpErro(401, 'PIN incorreto ou acesso inativo.');
-  }
-
-  // Atualiza cópia cifrada para o gerente e converte PIN legado em texto puro para scrypt
-  const precisaHash = /^\d{4,8}$/.test(String(u.pin_hash || '').trim());
-  const precisaCifrado = !u.pin_cifrado || decifraPin(u.pin_cifrado) !== pin;
-  if (precisaHash) {
-    await db.execute({ sql: 'UPDATE usuarios SET pin_hash = ?, pin_cifrado = ? WHERE id = ?', args: [hashPin(pin), cifraPin(pin), u.id] }).catch(() => {});
-  } else if (precisaCifrado) {
-    await db.execute({ sql: 'UPDATE usuarios SET pin_cifrado = ? WHERE id = ?', args: [cifraPin(pin), u.id] }).catch(() => {});
+  // Converte eventual PIN legado em texto puro para hash scrypt
+  if (PIN_LOGIN_REGEX.test(String(u.pin_hash || '').trim())) {
+    await db.execute({ sql: 'UPDATE usuarios SET pin_hash = ?, pin_cifrado = NULL WHERE id = ?', args: [hashPin(pin), u.id] }).catch(() => {});
   }
 
   await registrarLog({ usuarioId: u.id, etapa: 'pin', resultado: 'sucesso', motivo: 'pin_ok_aguardando_nome', origem: ip });
@@ -495,11 +615,11 @@ router.post('/login', wrap(async (req, res) => {
 router.post('/login/confirmar-nome', wrap(async (req, res) => {
   await garantirSegredo();
   const ip = obterIp(req);
-  const kIp = chaveIp(ip);
-  const estIp = await lerEstado(kIp);
-  if (estIp.bloqueado) {
-    await registrarLog({ etapa: 'nome', resultado: 'bloqueado', motivo: 'bloqueio_ip_ativo', origem: ip });
-    return responderBloqueio(res, estIp);
+  const devId = obterOuCriarDispositivo(req, res);
+  const est = await verificarBloqueioAtivo({ ip, devId });
+  if (est.bloqueado) {
+    await registrarLog({ etapa: 'nome', resultado: 'bloqueado', motivo: 'bloqueio_ativo', origem: ip });
+    return responderBloqueio(res, est);
   }
 
   const b = req.body || {};
@@ -523,7 +643,7 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
   if (!nomeInformado) throw new HttpErro(400, 'Informe seu primeiro nome ou nome completo para confirmar.');
 
   const r = await db.execute({
-    sql: 'SELECT id, nome, perfil, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json FROM usuarios WHERE id = ?',
+    sql: 'SELECT id, nome, perfil, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json, COALESCE(token_version, 1) AS token_version FROM usuarios WHERE id = ?',
     args: [desafio.id],
   });
   const u = r.rows[0];
@@ -536,9 +656,7 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
   }
 
   if (!nomeConfere(nomeInformado, u.nome)) {
-    const novoIp = await registrarFalha(kIp, 'ip', Number(u.id));
-    const novoUser = await registrarFalha(kUser, 'user', Number(u.id));
-    const bloq = maiorBloqueio(novoIp, novoUser);
+    const bloq = await registrarFalhaEscopos({ ip, devId, usuarioId: u.id });
     await registrarLog({
       usuarioId: u.id,
       etapa: 'nome',
@@ -550,9 +668,18 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
     throw new HttpErro(401, 'Nome não confere com o cadastro deste acesso.');
   }
 
-  await limparTentativas([kIp, kUser]);
+  await limparTentativas([chaveIp(ip), chaveDev(devId), kUser]);
   await registrarLog({ usuarioId: u.id, etapa: 'nome', resultado: 'sucesso', motivo: 'login_concluido', origem: ip });
-  const token = assina({ id: Number(u.id), tipo: 'sessao', exp: Date.now() + TOKEN_TTL_MS });
+
+  const token = assina({
+    id: Number(u.id),
+    tipo: 'sessao',
+    jti: crypto.randomUUID(),
+    tv: Number(u.token_version || 1),
+    exp: Date.now() + TOKEN_TTL_MS,
+  });
+  definirCookieSessao(req, res, token, Boolean(b.lembrar));
+
   const [usuario, cfg, acessRs] = await Promise.all([
     montarUsuarioSessao(u, u.id),
     U.getConfig().catch(() => ({ ...U.CONFIG_PADRAO })),
@@ -562,14 +689,26 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
     }).catch(() => ({ rows: [] })),
   ]);
   res.json({
-    token,
     usuario,
     empresa_nome: cfg.empresa_nome || 'Extinsul Extintores Ltda.',
     acessibilidade: U.formatarAcessibilidade(acessRs.rows[0], u.id),
   });
 }));
 
-// Dados do usuário logado (usado pelas páginas para validar a sessão)
+// Encerramento real da sessão no servidor (revoga JTI + limpa cookie HttpOnly)
+router.post('/logout', wrap(async (req, res) => {
+  await garantirSegredo();
+  const cookies = lerCookies(req);
+  const token = cookies[COOKIE_SESSAO] || '';
+  const payload = le(token);
+  if (payload && payload.tipo === 'sessao' && payload.jti) {
+    await revogarJti(payload.jti, payload.exp).catch(() => {});
+  }
+  limparCookieSessao(req, res);
+  res.json({ ok: true });
+}));
+
+// Dados do usuário logado (usado pelas páginas para validar a sessão em cookie HttpOnly)
 router.get('/eu', exige(), wrap(async (req, res) => {
   const cfg = await U.getConfig().catch(() => ({ ...U.CONFIG_PADRAO }));
   res.json({ usuario: req.user, empresa_nome: cfg.empresa_nome || 'Extinsul Extintores Ltda.' });
@@ -608,14 +747,31 @@ async function salvarAcessibilidade(req, res) {
 router.get('/acessibilidade', exige(), wrap(obterAcessibilidade));
 router.put('/acessibilidade', exige(), wrap(salvarAcessibilidade));
 
-// Troca do próprio PIN
+// Troca do próprio PIN: exige 6 a 12 números, invalida sessões anteriores via token_version e renova o cookie atual
 router.put('/eu/pin', exige(), wrap(async (req, res) => {
+  await garantirSegredo();
   const { atual, novo } = req.body || {};
-  if (!PIN_REGEX.test(String(novo || ''))) throw new HttpErro(400, 'O novo PIN deve ter de 4 a 8 números.');
-  const r = await db.execute({ sql: 'SELECT pin_hash FROM usuarios WHERE id = ?', args: [req.user.id] });
+  const novoPin = String(novo || '');
+  if (!PIN_NOVO_REGEX.test(novoPin)) throw new HttpErro(400, 'O novo PIN deve ter de 6 a 12 números.');
+  const r = await db.execute({ sql: 'SELECT pin_hash, COALESCE(token_version, 1) AS token_version FROM usuarios WHERE id = ?', args: [req.user.id] });
   if (!verificaPin(String(atual || ''), r.rows[0].pin_hash)) throw new HttpErro(400, 'PIN atual incorreto.');
-  if (await pinEmUso(String(novo), req.user.id)) throw new HttpErro(409, 'Esse PIN já está em uso. Escolha outro.');
-  await db.execute({ sql: 'UPDATE usuarios SET pin_hash = ?, pin_cifrado = ? WHERE id = ?', args: [hashPin(novo), cifraPin(novo), req.user.id] });
+  if (await pinEmUso(novoPin, req.user.id)) throw new HttpErro(409, 'Esse PIN já está em uso. Escolha outro.');
+  const novaVersao = Number(r.rows[0].token_version || 1) + 1;
+  await db.execute({
+    sql: 'UPDATE usuarios SET pin_hash = ?, pin_cifrado = NULL, token_version = ? WHERE id = ?',
+    args: [hashPin(novoPin), novaVersao, req.user.id],
+  });
+  if (req.authPayload && req.authPayload.jti) {
+    await revogarJti(req.authPayload.jti, req.authPayload.exp).catch(() => {});
+  }
+  const novoToken = assina({
+    id: Number(req.user.id),
+    tipo: 'sessao',
+    jti: crypto.randomUUID(),
+    tv: novaVersao,
+    exp: Date.now() + TOKEN_TTL_MS,
+  });
+  definirCookieSessao(req, res, novoToken, false);
   res.json({ ok: true });
 }));
 
@@ -629,11 +785,12 @@ module.exports = {
   salvarAcessibilidade,
   montarUsuarioSessao,
   hashPin,
-  cifraPin,
-  decifraPin,
   verificaPin,
   pinEmUso,
   PIN_REGEX,
+  PIN_NOVO_REGEX,
+  PIN_LOGIN_REGEX,
   nomeConfere,
   normalizarNome,
+  COOKIE_SESSAO,
 };

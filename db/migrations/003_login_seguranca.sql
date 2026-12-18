@@ -9,7 +9,7 @@
 
 CREATE TABLE IF NOT EXISTS auth_tentativas (
   chave_escopo        TEXT PRIMARY KEY,
-  tipo_escopo         TEXT NOT NULL CHECK (tipo_escopo IN ('ip', 'user')),
+  tipo_escopo         TEXT NOT NULL CHECK (tipo_escopo IN ('ip', 'dev', 'user', 'global')),
   usuario_id          INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
   falhas_consecutivas INTEGER NOT NULL DEFAULT 0 CHECK (falhas_consecutivas >= 0),
   nivel_bloqueio      INTEGER NOT NULL DEFAULT 0 CHECK (nivel_bloqueio IN (0, 1, 2)),
@@ -40,3 +40,12 @@ CREATE INDEX IF NOT EXISTS idx_auth_logs_usuario
 
 CREATE INDEX IF NOT EXISTS idx_auth_logs_criado
   ON auth_logs(criado_em);
+
+CREATE TABLE IF NOT EXISTS auth_tokens_revogados (
+  jti         TEXT PRIMARY KEY,
+  expira_em   INTEGER NOT NULL,
+  revogado_em INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_rev_exp
+  ON auth_tokens_revogados(expira_em);

@@ -110,7 +110,7 @@
   function renderizarPainel() {
     if (!painelEl) return;
     const sessao = window.Ex && Ex.sessao ? Ex.sessao() : null;
-    const subtitulo = sessao && sessao.token
+    const subtitulo = sessao && sessao.id
       ? 'Configurações salvas no seu usuário.'
       : 'Configurações aplicadas em todas as telas.';
 
@@ -235,7 +235,7 @@
     aplicar(norm);
     anunciar(msgAnuncio || 'Preferências de acessibilidade atualizadas.');
 
-    if (!sessao || !sessao.token || !(window.Ex && Ex.api)) {
+    if (!sessao || !sessao.id || !(window.Ex && Ex.api)) {
       ultimoConfirmado = norm;
       definirStatusPainel('Preferências aplicadas neste aparelho.', false);
       return;
@@ -396,10 +396,10 @@
     aplicar(ultimoConfirmado);
 
     const sessao = window.Ex && Ex.sessao ? Ex.sessao() : null;
-    if (!sessao || !sessao.token || !(window.Ex && Ex.api)) return;
+    if (!sessao || !sessao.id || !(window.Ex && Ex.api)) return;
 
     try {
-      const pref = await Ex.api('/acessibilidade');
+      const pref = await Ex.api('/acessibilidade', { ignorarExpiracao: true });
       ultimoConfirmado = gravarCacheLocal(pref);
       aplicar(ultimoConfirmado);
     } catch (e) {

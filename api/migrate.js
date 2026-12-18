@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const db = require('./db');
-const { hashPin, cifraPin, garantirSegredo } = require('./auth');
+const { hashPin, garantirSegredo } = require('./auth');
 const { hojeISO, agoraLocalISO, somaDias, adicionarMesesISO, subtrairMesesISO } = require('./util');
 
 async function colunasEmLote(tabelas) {
@@ -292,6 +292,7 @@ async function migrar(opcoes = {}) {
   };
 
   addSeFalta('usuarios', 'pin_cifrado', 'TEXT');
+  addSeFalta('usuarios', 'token_version', 'INTEGER NOT NULL DEFAULT 1');
   addSeFalta('usuarios', 'codigo_apelido', 'TEXT');
   addSeFalta('usuarios', 'disponivel', 'INTEGER NOT NULL DEFAULT 1');
   addSeFalta('usuarios', 'gerente_master', 'INTEGER NOT NULL DEFAULT 0');
@@ -459,6 +460,49 @@ async function migrar(opcoes = {}) {
     }
   }
 
+  // Expande CHECK de auth_tentativas para aceitar escopos 'dev' e 'global' mantendo registros existentes
+  const tentDef = await db.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='auth_tentativas'");
+  const sqlTent = tentDef.rows[0]?.sql || '';
+  if (sqlTent && !/global/i.test(sqlTent)) {
+    await db.execute('PRAGMA foreign_keys = OFF');
+    try {
+      await db.batch([
+        `CREATE TABLE auth_tentativas_nova (
+           chave_escopo        TEXT PRIMARY KEY,
+           tipo_escopo         TEXT NOT NULL CHECK (tipo_escopo IN ('ip', 'dev', 'user', 'global')),
+           usuario_id          INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
+           falhas_consecutivas INTEGER NOT NULL DEFAULT 0 CHECK (falhas_consecutivas >= 0),
+           nivel_bloqueio      INTEGER NOT NULL DEFAULT 0 CHECK (nivel_bloqueio IN (0, 1, 2)),
+           bloqueado_em        INTEGER,
+           bloqueado_ate       INTEGER,
+           ultima_tentativa_em INTEGER NOT NULL,
+           atualizado_em       INTEGER NOT NULL
+         )`,
+        `INSERT INTO auth_tentativas_nova(chave_escopo, tipo_escopo, usuario_id, falhas_consecutivas, nivel_bloqueio, bloqueado_em, bloqueado_ate, ultima_tentativa_em, atualizado_em)
+         SELECT chave_escopo, tipo_escopo, usuario_id, falhas_consecutivas, nivel_bloqueio, bloqueado_em, bloqueado_ate, ultima_tentativa_em, atualizado_em FROM auth_tentativas`,
+        'DROP TABLE auth_tentativas',
+        'ALTER TABLE auth_tentativas_nova RENAME TO auth_tentativas',
+        'CREATE INDEX IF NOT EXISTS idx_auth_tentativas_usuario ON auth_tentativas(usuario_id)',
+        'CREATE INDEX IF NOT EXISTS idx_auth_tentativas_bloq ON auth_tentativas(bloqueado_ate)',
+      ], 'write');
+    } finally {
+      await db.execute('PRAGMA foreign_keys = ON');
+    }
+  }
+
+  // Converte eventual PIN legado em texto puro para hash scrypt e remove cópias reversíveis de PIN em repouso
+  const usrHashes = await db.execute('SELECT id, pin_hash, pin_cifrado FROM usuarios');
+  const stmtsPin = [];
+  for (const row of usrHashes.rows) {
+    const rawHash = String(row.pin_hash || '').trim();
+    if (/^\d{4,12}$/.test(rawHash)) {
+      stmtsPin.push({ sql: 'UPDATE usuarios SET pin_hash = ?, pin_cifrado = NULL WHERE id = ?', args: [hashPin(rawHash), row.id] });
+    } else if (row.pin_cifrado !== null && row.pin_cifrado !== undefined) {
+      stmtsPin.push({ sql: 'UPDATE usuarios SET pin_cifrado = NULL WHERE id = ?', args: [row.id] });
+    }
+  }
+  if (stmtsPin.length) await db.batch(stmtsPin, 'write');
+
   // Garante segredo compartilhado para assinatura entre instâncias caso SESSION_SECRET não exista no ambiente
   await garantirSegredo();
 
@@ -484,14 +528,14 @@ async function migrar(opcoes = {}) {
 
 async function seedInicial() {
   const usuarios = [
-    ['Carlos Silva', 'gerente', '1111', 1],
-    ['João Pereira', 'operador', '2222', 0],
-    ['Roberto Almeida', 'motorista', '3333', 0],
+    ['Carlos Silva', 'gerente', '111111', 1],
+    ['João Pereira', 'operador', '222222', 0],
+    ['Roberto Almeida', 'motorista', '333333', 0],
   ];
   await db.batch(
     usuarios.map(([nome, perfil, pin, master]) => ({
-      sql: 'INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo, gerente_master, disponivel) VALUES (?,?,?,?,1,?,1)',
-      args: [nome, perfil, hashPin(pin), cifraPin(pin), master],
+      sql: 'INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo, gerente_master, disponivel, token_version) VALUES (?,?,?,NULL,1,?,1,1)',
+      args: [nome, perfil, hashPin(pin), master],
     })),
     'write'
   );

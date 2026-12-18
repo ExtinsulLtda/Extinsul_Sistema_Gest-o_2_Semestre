@@ -4,7 +4,7 @@ const db = require('./db');
 const U = require('./util');
 const S = require('./shared');
 const R = require('./reservas');
-const { exige, exigePermissao, hashPin, cifraPin, decifraPin, pinEmUso, PIN_REGEX } = require('./auth');
+const { exige, exigePermissao, hashPin, pinEmUso, PIN_REGEX } = require('./auth');
 const P = require('./pecas');
 
 const { wrap, HttpErro, linhas, texto, inteiro, decimal, data, hora, opcao, hojeISO, somaDias, paginacao, resposta, like } = U;
@@ -506,6 +506,7 @@ r.put('/extintores/verificar', exigePermissao('enviar_motorista', 'Você não po
   const rawIds = Array.isArray(b.ids) ? b.ids : [];
   const ids = [...new Set(rawIds.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0))];
   if (!ids.length) throw new HttpErro(400, 'Selecione ao menos um extintor.');
+  if (ids.length > 200) throw new HttpErro(400, 'Selecione no máximo 200 extintores por operação.');
   const verificado = b.verificado === undefined ? true : Boolean(b.verificado);
   const agora = U.agoraLocalISO();
   const placeholders = ids.map(() => '?').join(',');
@@ -532,6 +533,7 @@ r.post('/extintores/enviar-motorista', exigePermissao('enviar_motorista', 'Você
   const rawIds = Array.isArray(b.ids) ? b.ids : [];
   const ids = [...new Set(rawIds.map((x) => Number(x)).filter((x) => Number.isInteger(x) && x > 0))];
   if (!ids.length) throw new HttpErro(400, 'Selecione ao menos um extintor para enviar.');
+  if (ids.length > 200) throw new HttpErro(400, 'Selecione no máximo 200 extintores por envio.');
   const motorista_id = inteiro(b.motorista_id, { nome: 'Motorista', obrig: true, min: 1 });
   const observacao = texto(b.observacao, { nome: 'Observação', max: 300 });
 
@@ -1069,8 +1071,12 @@ r.post('/funcionarios', exigePermissao('editar_funcionarios', 'Você não possui
   const nome = texto(b.nome, { nome: 'Nome', obrig: true, max: 100 });
   const perfil = opcao(b.perfil, PERFIS, { nome: 'Perfil' });
   const pin = String(b.pin || '');
-  if (!PIN_REGEX.test(pin)) throw new HttpErro(400, 'O PIN deve ter de 4 a 8 números.');
+  if (!PIN_REGEX.test(pin)) throw new HttpErro(400, 'O novo PIN deve ter de 6 a 12 números.');
   if (await pinEmUso(pin)) throw new HttpErro(409, 'Esse PIN já está em uso. Escolha outro.');
+
+  if (perfil === 'gerente' && !req.user.gerente_master) {
+    throw new HttpErro(403, 'Somente o Gerente Master pode cadastrar contas de gerente.');
+  }
 
   const codigoRaw = texto(b.codigo_apelido, { nome: 'Código ou apelido', max: 30 });
   const codigo_apelido = codigoRaw ? codigoRaw.toUpperCase() : null;
@@ -1086,25 +1092,15 @@ r.post('/funcionarios', exigePermissao('editar_funcionarios', 'Você não possui
   const permissoes = U.normalizarPermissoes(b.permissoes || {}, { perfil, gerente_master });
 
   const x = await db.execute({
-    sql: `INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json)
-          VALUES (?,?,?,?,1,?,?,?,?)`,
-    args: [nome, perfil, hashPin(pin), cifraPin(pin), codigo_apelido, disponivel, gerente_master, JSON.stringify(permissoes)],
+    sql: `INSERT INTO usuarios(nome, perfil, pin_hash, pin_cifrado, ativo, codigo_apelido, disponivel, gerente_master, permissoes_json, token_version)
+          VALUES (?,?,?,NULL,1,?,?,?,?,1)`,
+    args: [nome, perfil, hashPin(pin), codigo_apelido, disponivel, gerente_master, JSON.stringify(permissoes)],
   });
   const novoId = Number(x.lastInsertRowid);
   if (perfil === 'gerente') {
     await syncPecasPreferenciaUsuario(novoId, permissoes.mod_pecas === true);
   }
   res.status(201).json({ id: novoId });
-}));
-// PIN atual do funcionário (apenas gerente). null = ainda não registrado: o PIN é salvo quando a pessoa entra ou quando o gerente define um novo.
-r.get('/funcionarios/:id/pin', wrap(async (req, res) => {
-  if (!req.user.gerente_master && (!req.user.permissoes || req.user.permissoes.editar_funcionarios !== true)) {
-    throw new HttpErro(403, 'Você não possui permissão para consultar PIN de funcionários.');
-  }
-  const id = inteiro(req.params.id, { obrig: true, nome: 'Funcionário' });
-  const x = await db.execute({ sql: 'SELECT pin_cifrado FROM usuarios WHERE id = ?', args: [id] });
-  if (!x.rows.length) throw new HttpErro(404, 'Funcionário não encontrado.');
-  res.json({ pin: x.rows[0].pin_cifrado ? decifraPin(x.rows[0].pin_cifrado) : null });
 }));
 r.put('/funcionarios/:id', exigePermissao('editar_funcionarios', 'Você não possui permissão para editar funcionários.'), wrap(async (req, res) => {
   const id = inteiro(req.params.id, { obrig: true, nome: 'Funcionário' });
@@ -1117,6 +1113,11 @@ r.put('/funcionarios/:id', exigePermissao('editar_funcionarios', 'Você não pos
   const ativo = b.ativo === false || b.ativo === 0 || b.ativo === '0' ? 0 : 1;
   if (id === req.user.id && (perfil !== 'gerente' || !ativo)) throw new HttpErro(400, 'Você não pode remover seu próprio acesso de gerente.');
 
+  const ehMasterAtual = Number(cur.gerente_master || 0) === 1;
+  if (!req.user.gerente_master && (ehMasterAtual || cur.perfil === 'gerente' || perfil === 'gerente')) {
+    throw new HttpErro(403, 'Somente o Gerente Master pode criar ou alterar contas de gerente.');
+  }
+
   const codigo_apelido = b.codigo_apelido !== undefined
     ? (texto(b.codigo_apelido, { nome: 'Código ou apelido', max: 30 })?.toUpperCase() || null)
     : (cur.codigo_apelido || null);
@@ -1124,7 +1125,6 @@ r.put('/funcionarios/:id', exigePermissao('editar_funcionarios', 'Você não pos
     ? (b.disponivel !== undefined ? (b.disponivel === false || b.disponivel === 0 || b.disponivel === '0' ? 0 : 1) : Number(cur.disponivel ?? 1))
     : 1;
 
-  const ehMasterAtual = Number(cur.gerente_master || 0) === 1;
   let gerente_master = ehMasterAtual && perfil === 'gerente' ? 1 : 0;
   if (b.gerente_master !== undefined) {
     const querMaster = b.gerente_master === true || b.gerente_master === 1 || b.gerente_master === '1';
@@ -1159,11 +1159,15 @@ r.put('/funcionarios/:id', exigePermissao('editar_funcionarios', 'Você não pos
 
   const args = [nome, perfil, ativo, codigo_apelido, disponivel, gerente_master, permissoesJson];
   let sets = 'nome=?, perfil=?, ativo=?, codigo_apelido=?, disponivel=?, gerente_master=?, permissoes_json=?';
+  const deveRevogarSessao = Boolean(b.pin) || !ativo || perfil !== cur.perfil || gerente_master !== (ehMasterAtual ? 1 : 0);
   if (b.pin) {
     const pin = String(b.pin);
-    if (!PIN_REGEX.test(pin)) throw new HttpErro(400, 'O PIN deve ter de 4 a 8 números.');
+    if (!PIN_REGEX.test(pin)) throw new HttpErro(400, 'O novo PIN deve ter de 6 a 12 números.');
     if (await pinEmUso(pin, id)) throw new HttpErro(409, 'Esse PIN já está em uso. Escolha outro.');
-    sets += ', pin_hash=?, pin_cifrado=?'; args.push(hashPin(pin), cifraPin(pin));
+    sets += ', pin_hash=?, pin_cifrado=NULL'; args.push(hashPin(pin));
+  }
+  if (deveRevogarSessao) {
+    sets += ', token_version = COALESCE(token_version, 1) + 1';
   }
   args.push(id);
   await db.execute({ sql: `UPDATE usuarios SET ${sets} WHERE id=?`, args });
@@ -1177,7 +1181,11 @@ r.delete('/funcionarios/:id', exigePermissao('excluir_registros', 'Você não po
   const curRs = await db.execute({ sql: 'SELECT id, perfil, ativo, gerente_master FROM usuarios WHERE id = ?', args: [id] });
   if (!curRs.rows.length) throw new HttpErro(404, 'Funcionário não encontrado.');
   if (id === req.user.id) throw new HttpErro(400, 'Você não pode excluir o seu próprio usuário.');
-  if (Number(curRs.rows[0].gerente_master || 0) === 1 && Number(curRs.rows[0].ativo || 0) === 1) {
+  const ehMasterAlvo = Number(curRs.rows[0].gerente_master || 0) === 1;
+  if (!req.user.gerente_master && (ehMasterAlvo || curRs.rows[0].perfil === 'gerente')) {
+    throw new HttpErro(403, 'Somente o Gerente Master pode excluir ou desativar contas de gerente.');
+  }
+  if (ehMasterAlvo && Number(curRs.rows[0].ativo || 0) === 1) {
     const totalMasters = await contar("SELECT COUNT(*) AS n FROM usuarios WHERE perfil = 'gerente' AND ativo = 1 AND gerente_master = 1", []);
     if (totalMasters <= 1) throw new HttpErro(400, 'Não é possível excluir o único Gerente Master ativo.');
   }
@@ -1190,7 +1198,7 @@ r.delete('/funcionarios/:id', exigePermissao('excluir_registros', 'Você não po
     + (await contar('SELECT COUNT(*) AS n FROM extintores_envios_motorista WHERE motorista_id = ? OR enviado_por_id = ?', [id, id]));
   await db.execute({ sql: 'UPDATE veiculos SET motorista_id = NULL WHERE motorista_id = ?', args: [id] });
   if (refs) {
-    await db.execute({ sql: 'UPDATE usuarios SET ativo = 0 WHERE id = ?', args: [id] });
+    await db.execute({ sql: 'UPDATE usuarios SET ativo = 0, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?', args: [id] });
     return res.json({ ok: true, inativado: true });
   }
   await db.batch([

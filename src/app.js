@@ -3,6 +3,32 @@ const express = require('express');
 const auth = require('../api/auth');
 
 const app = express();
+app.disable('x-powered-by');
+
+const CSP_HEADER = [
+  "default-src 'self'",
+  "script-src 'self' https://vlibras.gov.br https://*.vlibras.gov.br https://unpkg.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com https://vlibras.gov.br https://*.vlibras.gov.br",
+  "font-src 'self' data: https://fonts.gstatic.com https://vlibras.gov.br https://*.vlibras.gov.br",
+  "img-src 'self' data: blob: https:",
+  "connect-src 'self' https://viacep.com.br https://vlibras.gov.br https://*.vlibras.gov.br https://*.tile.openstreetmap.org https://unpkg.com http://localhost:3000 http://127.0.0.1:3000",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
+app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP_HEADER);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || '').toLowerCase();
+  if (req.secure || proto === 'https') {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  next();
+});
+
 // Leitor de JSON próprio (express.json depende do iconv-lite, que não carrega no Workers). Fotos chegam em base64.
 const LIMITE = 1024 * 1024;
 app.use((req, res, next) => {
@@ -23,20 +49,56 @@ app.use((req, res, next) => {
   });
 });
 
-// CORS apenas para o Live Server do VS Code (desenvolvimento)
+// CORS apenas para o Live Server do VS Code (desenvolvimento) e APP_URL configurada
 const ORIGENS_DEV = ['http://localhost:5500', 'http://127.0.0.1:5500', 'http://localhost:5501', 'http://127.0.0.1:5501'];
+function origemEhPermitida(origem, req) {
+  if (!origem) return false;
+  let parsed;
+  try { parsed = new URL(origem).origin; } catch { return false; }
+  if (ORIGENS_DEV.includes(parsed)) return true;
+  if (process.env.APP_URL) {
+    try {
+      if (parsed === new URL(process.env.APP_URL).origin) return true;
+    } catch {
+      if (parsed === String(process.env.APP_URL).replace(/\/+$/, '')) return true;
+    }
+  }
+  const host = req && req.headers ? String(req.headers.host || '').trim() : '';
+  if (host) {
+    if (parsed === `http://${host}` || parsed === `https://${host}`) return true;
+  }
+  return false;
+}
+
 app.use('/api', (req, res, next) => {
   if (req.headers && req.headers.origin) {
-    const origemPermitida = ORIGENS_DEV.includes(req.headers.origin)
-      || (process.env.APP_URL && req.headers.origin === String(process.env.APP_URL).replace(/\/+$/, ''));
-    if (origemPermitida) {
-      res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
-      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    const origem = req.headers.origin;
+    const crossPermitida = ORIGENS_DEV.includes(origem)
+      || (process.env.APP_URL && origem === String(process.env.APP_URL).replace(/\/+$/, ''));
+    if (crossPermitida) {
+      res.setHeader('Access-Control-Allow-Origin', origem);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
       res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Vary', 'Origin');
     }
   }
   res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+// Proteção CSRF para mutações autenticadas ou fluxos de API com cookie HttpOnly
+app.use('/api', (req, res, next) => {
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+  const xrw = String(req.headers['x-requested-with'] || '');
+  if (xrw !== 'ExtinsulFetch') {
+    return res.status(403).json({ erro: 'Cabeçalho de proteção CSRF ausente ou inválido.' });
+  }
+  const origemHeader = req.headers.origin || req.headers.referer;
+  if (origemHeader && !origemEhPermitida(origemHeader, req)) {
+    return res.status(403).json({ erro: 'Origem da requisição não autorizada.' });
+  }
   next();
 });
 

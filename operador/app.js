@@ -654,8 +654,10 @@
       try {
         const d = await api('/fotos', { params: { page, limit: 12 } });
         itens = d.itens;
-        grade.innerHTML = itens.length ? `<div class="galeria">${itens.map((f, i) => `<div class="foto-card">
-            <img src="${f.imagem}" alt="${esc(f.descricao || 'Foto do serviço')}" data-ampliar="${i}">
+        grade.innerHTML = itens.length ? `<div class="galeria">${itens.map((f, i) => {
+            const imgSegura = Ex.fotoUrlSegura(f.imagem);
+            return `<div class="foto-card">
+            ${imgSegura ? `<img src="${esc(imgSegura)}" alt="${esc(f.descricao || 'Foto do serviço')}" data-ampliar="${i}">` : '<div class="vazio">Imagem inválida</div>'}
             <div class="info"><strong>${esc(f.descricao || 'Sem descrição')}</strong>
               ${f.codigo ? `Extintor ${esc(f.codigo)}<br>` : ''}${f.os ? `${esc(f.os)}<br>` : ''}${fmtData(f.data)} · ${esc(f.operador || '')}
               ${f.operador_id === sessao.id ? `<div style="margin-top:6px"><button class="btn btn-sm btn-perigo" data-excluir="${i}">Excluir</button></div>` : ''}</div></div>`).join('')}</div>`
@@ -671,7 +673,9 @@
       const am = e.target.closest('[data-ampliar]');
       if (am) {
         const f = itens[Number(am.dataset.ampliar)];
-        Ex.modal({ titulo: f.descricao || 'Foto', largo: true, corpo: `<img src="${f.imagem}" alt="" style="max-width:100%;border-radius:6px">`, botoes: [{ texto: 'Fechar', aoClicar: (m) => m.fechar() }] });
+        const imgSegura = f ? Ex.fotoUrlSegura(f.imagem) : '';
+        if (!imgSegura) return;
+        Ex.modal({ titulo: f.descricao || 'Foto', largo: true, corpo: `<img src="${esc(imgSegura)}" alt="" style="max-width:100%;border-radius:6px">`, botoes: [{ texto: 'Fechar', aoClicar: (m) => m.fechar() }] });
         return;
       }
       const ex = e.target.closest('[data-excluir]');

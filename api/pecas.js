@@ -51,12 +51,12 @@ const ESQUEMA = Object.freeze({
 function agoraBrasilia(d = new Date()) {
   const criado_em = d.toISOString();
   const data = d.toLocaleDateString('en-CA', { timeZone: TZ });
-  const horario = d.toLocaleTimeString('pt-BR', {
+  const horario = d.toLocaleTimeString('en-GB', {
     timeZone: TZ,
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
-  });
+  }).replace(/^24:/, '00:');
   return { criado_em, data, horario };
 }
 

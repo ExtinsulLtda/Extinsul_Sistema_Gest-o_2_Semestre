@@ -170,8 +170,8 @@
                     <div class="ger-nov-venc">Vencimento: <strong>${esc(vencTxt)}</strong></div>
                   </div>
                   <div class="ger-nov-foto-mini">
-                    ${n.foto
-                      ? `<img src="${esc(n.foto)}" alt="Foto de ${esc(n.codigo)}" referrerpolicy="no-referrer">`
+                    ${Ex.fotoUrlSegura(n.foto)
+                      ? `<img src="${esc(Ex.fotoUrlSegura(n.foto))}" alt="Foto de ${esc(n.codigo)}" referrerpolicy="no-referrer">`
                       : `<span class="ger-nov-ico-padrao" aria-hidden="true">${ICONE_EXTINTOR_MINI}</span>`}
                   </div>
                 </div>
@@ -1283,30 +1283,13 @@
         campos: [
           { nome: 'nome', rotulo: 'Nome', obrig: true, max: 100 },
           { nome: 'codigo_apelido', rotulo: 'Código ou apelido', max: 30, maiusculas: true, placeholder: 'Ex.: OP-01 ou JOÃO' },
-          { nome: 'perfil', rotulo: 'Perfil de acesso', tipo: 'select', obrig: true, opcoes: Ex.opcoesDe('perfil') },
-          { nome: 'pin', rotulo: editar ? 'Novo PIN' : 'PIN de acesso', tipo: 'password', obrig: !editar, inputmode: 'numeric', max: 8, ajuda: editar ? 'Deixe em branco para manter o PIN atual.' : '4 a 8 números. Cada pessoa precisa de um PIN diferente.' },
+          { nome: 'perfil', rotulo: 'Perfil de acesso', tipo: 'select', obrig: true, opcoes: ehMaster ? Ex.opcoesDe('perfil') : Ex.opcoesDe('perfil').filter((o) => o.v !== 'gerente') },
+          { nome: 'pin', rotulo: editar ? 'Novo PIN' : 'PIN de acesso', tipo: 'password', obrig: !editar, inputmode: 'numeric', max: 12, ajuda: editar ? 'Deixe em branco para manter o PIN atual (6 a 12 números se alterar).' : '6 a 12 números. Cada pessoa precisa de um PIN diferente.' },
           { nome: 'disponivel', rotulo: 'Disponibilidade (motorista)', tipo: 'select', opcoes: [{ v: '1', t: 'Disponível' }, { v: '0', t: 'Indisponível' }] },
           ...(editar ? [{ nome: 'ativo', rotulo: 'Acesso ativo', tipo: 'checkbox', largura: 'cheio' }] : []),
           { tipo: 'bloco', id: 'func-perm-bloco', html: '' },
         ],
         aoMontar: (formEl) => {
-          if (editar) {
-            const caixa = document.createElement('div');
-            caixa.className = 'cheio';
-            caixa.innerHTML = '<label>PIN atual</label><div><strong class="pin-atual" style="letter-spacing:3px;font-size:16px">••••</strong> &nbsp; <button type="button" class="btn btn-sm">Mostrar</button></div>';
-            formEl.elements.pin.closest('div').before(caixa);
-            const val = caixa.querySelector('.pin-atual'), btn = caixa.querySelector('button');
-            let visivel = false, pin;
-            btn.onclick = async () => {
-              if (visivel) { val.textContent = '••••'; btn.textContent = 'Mostrar'; visivel = false; return; }
-              try {
-                if (pin === undefined) pin = (await api(`/funcionarios/${linha.id}/pin`)).pin;
-                val.textContent = pin || 'Não registrado ainda'; val.style.letterSpacing = pin ? '3px' : '0'; btn.textContent = 'Ocultar'; visivel = true;
-                if (!pin) Ex.toast('O PIN aparece depois que a pessoa entrar no sistema ou se você definir um novo PIN.');
-              } catch (e) { Ex.toast(e.message, true); }
-            };
-          }
-
           const selPerfil = formEl.elements.perfil;
           const wrapDisp = formEl.elements.disponivel.closest('div');
           const permBloco = formEl.querySelector('#func-perm-bloco');
@@ -1409,10 +1392,13 @@
         { t: 'Disponibilidade', f: (l) => (l.perfil === 'motorista' ? (l.disponivel ? '<span class="status verde">Disponível</span>' : '<span class="status amarelo">Indisponível</span>') : '—') },
         { t: 'Situação', f: (l) => badge('ativo', l.ativo ? 1 : 0) },
       ],
-      acoes: (l) => [
-        { rotulo: 'Editar', acao: 'editar' },
-        ...(l.id !== meuId && podeExcluir ? [{ rotulo: 'Excluir', acao: 'excluir', classe: 'btn-perigo' }] : []),
-      ],
+      acoes: (l) => {
+        if (!ehMaster && (l.perfil === 'gerente' || l.gerente_master)) return [];
+        return [
+          { rotulo: 'Editar', acao: 'editar' },
+          ...(l.id !== meuId && podeExcluir ? [{ rotulo: 'Excluir', acao: 'excluir', classe: 'btn-perigo' }] : []),
+        ];
+      },
       aoAcao: async (acao, l, c) => {
         if (acao === 'editar') return form(l, c.recarregar);
         if (acao === 'excluir') {
@@ -1499,10 +1485,10 @@
           </form></div>
         <div class="box"><div class="boxTitulo">Alterar meu PIN</div>
           <form id="f-pin" class="form-grid">
-            <div class="cheio"><label>PIN atual *</label><input name="atual" type="password" inputmode="numeric" maxlength="8" required autocomplete="off"></div>
-            <div><label>Novo PIN *</label><input name="novo" type="password" inputmode="numeric" maxlength="8" required autocomplete="off"></div>
-            <div><label>Confirmar novo PIN *</label><input name="confirma" type="password" inputmode="numeric" maxlength="8" required autocomplete="off"></div>
-            <div class="cheio"><div class="ajuda">4 a 8 números. O PIN é o que identifica você no login — não pode repetir o de outra pessoa.</div>
+            <div class="cheio"><label>PIN atual *</label><input name="atual" type="password" inputmode="numeric" maxlength="12" required autocomplete="off"></div>
+            <div><label>Novo PIN *</label><input name="novo" type="password" inputmode="numeric" maxlength="12" required autocomplete="off"></div>
+            <div><label>Confirmar novo PIN *</label><input name="confirma" type="password" inputmode="numeric" maxlength="12" required autocomplete="off"></div>
+            <div class="cheio"><div class="ajuda">6 a 12 números. O PIN é o que identifica você no login — não pode repetir o de outra pessoa.</div>
               <div class="form-erro" style="display:none"></div><button class="btn btn-primario" type="submit">Alterar PIN</button></div>
           </form></div>
       </div>

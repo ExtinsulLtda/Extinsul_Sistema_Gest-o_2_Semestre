@@ -21,7 +21,10 @@ async function listarExtintores(req, res) {
   if (q) { onde.push('(e.codigo LIKE ? OR c.nome LIKE ? OR e.local LIKE ? OR e.empresa_ultima_vistoria LIKE ?)'); args.push(like(q), like(q), like(q), like(q)); }
   if (status) { onde.push('e.status = ?'); args.push(status); }
   if (tipo) { onde.push('e.tipo = ?'); args.push(tipo); }
-  if (req.query.cliente_id) { onde.push('e.cliente_id = ?'); args.push(Number(req.query.cliente_id)); }
+  if (req.query.cliente_id !== undefined && req.query.cliente_id !== '') {
+    onde.push('e.cliente_id = ?');
+    args.push(inteiro(req.query.cliente_id, { nome: 'Cliente', min: 1 }));
+  }
 
   const listaMeses = String(meses || '')
     .split(',')
@@ -226,10 +229,33 @@ async function atualizarLocalizacao(req, res) {
 
 /* ================= fotos ================= */
 function validaImagem(b) {
-  const imagem = String(b.imagem || '');
-  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(imagem)) throw new HttpErro(400, 'Envie uma imagem JPG, PNG ou WebP.');
-  if (imagem.length > 700000) throw new HttpErro(400, 'Imagem muito grande (máx. ~500 KB).');
-  return imagem;
+  const imagem = String((b && b.imagem) || '').trim();
+  if (imagem.length > 720000) throw new HttpErro(400, 'Imagem muito grande (máx. 512 KB).');
+  const m = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(imagem);
+  if (!m) throw new HttpErro(400, 'Envie uma imagem JPG, PNG ou WebP válida.');
+  const subtipo = m[1];
+  const dadosB64 = m[2];
+  if (dadosB64.length % 4 !== 0) throw new HttpErro(400, 'Conteúdo base64 da imagem inválido.');
+  const buf = Buffer.from(dadosB64, 'base64');
+  if (!buf.length || buf.length > 512 * 1024) {
+    throw new HttpErro(400, 'Imagem muito grande ou vazia (máx. 512 KB).');
+  }
+  let assinaturaValida = false;
+  if (subtipo === 'jpeg') {
+    assinaturaValida = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  } else if (subtipo === 'png') {
+    assinaturaValida = buf.length >= 8
+      && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+      && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;
+  } else if (subtipo === 'webp') {
+    assinaturaValida = buf.length >= 12
+      && buf.toString('ascii', 0, 4) === 'RIFF'
+      && buf.toString('ascii', 8, 12) === 'WEBP';
+  }
+  if (!assinaturaValida) {
+    throw new HttpErro(400, 'Arquivo de imagem inválido ou incompatível com o formato declarado.');
+  }
+  return `data:image/${subtipo};base64,${dadosB64}`;
 }
 async function fotosDoExtintor(req, res) {
   const id = inteiro(req.params.id, { nome: 'Extintor', obrig: true });

@@ -227,14 +227,18 @@ async function calcularTrajeto({ origem, destino, enderecoDestino }) {
     throw new HttpErro(400, 'Coordenadas de origem inválidas.');
   }
   const oLat = Number(origem[0]), oLon = Number(origem[1]);
-  if (!Number.isFinite(oLat) || !Number.isFinite(oLon)) {
+  if (!Number.isFinite(oLat) || !Number.isFinite(oLon) || oLat < -90 || oLat > 90 || oLon < -180 || oLon > 180) {
     throw new HttpErro(400, 'Coordenadas de origem inválidas.');
   }
 
   let destGeo = null;
   let dPos = null;
   if (Array.isArray(destino) && destino.length === 2 && Number.isFinite(Number(destino[0])) && Number.isFinite(Number(destino[1]))) {
-    dPos = [Number(destino[0]), Number(destino[1])];
+    const dLat = Number(destino[0]), dLon = Number(destino[1]);
+    if (dLat < -90 || dLat > 90 || dLon < -180 || dLon > 180) {
+      throw new HttpErro(400, 'Coordenadas de destino inválidas.');
+    }
+    dPos = [dLat, dLon];
   } else if (enderecoDestino) {
     destGeo = await geocodificarEndereco(enderecoDestino);
     if (!destGeo) {
