@@ -27,6 +27,13 @@
   Ex.irLogin = (motivo) => { location.href = RAIZ + 'index.html' + (motivo ? '?' + motivo + '=1' : ''); };
   Ex.irPainel = (perfil) => { location.href = RAIZ + perfil + '/index.html'; };
   Ex.sair = async () => {
+    try {
+      if (window.ExAcessibilidade && window.ExAcessibilidade.pararFala) {
+        window.ExAcessibilidade.pararFala();
+      } else if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+    } catch { /* ignora */ }
     try { await Ex.api('/logout', { method: 'POST', ignorarExpiracao: true }); } catch { /* ignora */ }
     Ex.limparSessao();
     Ex.irLogin();
@@ -274,11 +281,24 @@
   })();
 
   /* ---------- avisos ---------- */
+  function emitirMensagemAcess(texto, { erro = false, tipo = 'aviso' } = {}) {
+    const limpa = String(texto || '').replace(/\s+/g, ' ').trim();
+    if (!limpa) return;
+    try {
+      window.dispatchEvent(new CustomEvent('ex:mensagem-acessibilidade', {
+        detail: { texto: limpa, erro: Boolean(erro), tipo },
+      }));
+    } catch { /* ignora */ }
+  }
+  Ex.notificarLeitor = emitirMensagemAcess;
+
   Ex.toast = (msg, erro) => {
     const t = document.createElement('div');
     t.className = 'toast' + (erro ? ' erro' : '');
+    t.setAttribute('role', erro ? 'alert' : 'status');
     t.textContent = msg;
     document.body.appendChild(t);
+    emitirMensagemAcess(msg, { erro: Boolean(erro), tipo: 'toast' });
     setTimeout(() => {
       if (!t.isConnected) return;
       if (prefMovReduzido()) { t.remove(); return; }
@@ -325,6 +345,8 @@
     fundo.querySelector('.modal-x').onclick = api.fechar;
     document.addEventListener('keydown', onKey);
     document.body.appendChild(fundo);
+    const resumoModal = [titulo, !corpoEl.querySelector('form') ? corpoEl.textContent : ''].filter(Boolean).join('. ');
+    emitirMensagemAcess(resumoModal, { tipo: 'modal' });
     return api;
   };
 

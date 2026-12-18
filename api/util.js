@@ -218,12 +218,39 @@ const like = (s) => `%${String(s).trim()}%`;
 /* ---------- acessibilidade compartilhada (todos os perfis) ---------- */
 const FONTES_ACESS = [100, 110, 120, 130, 140, 150];
 const ESCALAS_ACESS = [90, 100, 110, 120];
+const TIPOS_FONTE_ACESS = ['padrao', 'legivel', 'mono'];
+const VELOCIDADES_VOZ_ACESS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 
 function lerBoolAcess(v, nome) {
   if (v === undefined || v === null || v === '') return 0;
   if (v === true || v === 1 || v === '1' || v === 'true') return 1;
   if (v === false || v === 0 || v === '0' || v === 'false') return 0;
   throw new HttpErro(400, `${nome} inválido.`);
+}
+
+function normalizarVlibrasPos(raw, lancar = false) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  let obj = raw;
+  if (typeof raw === 'string') {
+    try { obj = JSON.parse(raw); } catch {
+      if (lancar) throw new HttpErro(400, 'Posição do VLibras inválida.');
+      return null;
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+    if (lancar) throw new HttpErro(400, 'Posição do VLibras inválida.');
+    return null;
+  }
+  const x = Number(obj.x_pct);
+  const y = Number(obj.y_pct);
+  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x > 100 || y < 0 || y > 100) {
+    if (lancar) throw new HttpErro(400, 'Posição do VLibras fora dos limites da tela.');
+    return null;
+  }
+  return {
+    x_pct: Math.round(x * 100) / 100,
+    y_pct: Math.round(y * 100) / 100,
+  };
 }
 
 function validaAcessibilidade(b) {
@@ -236,13 +263,26 @@ function validaAcessibilidade(b) {
   }
   const escalaRaw = b.escala === undefined || b.escala === null || b.escala === '' ? 100 : Number(b.escala);
   if (!Number.isInteger(escalaRaw) || !ESCALAS_ACESS.includes(escalaRaw)) {
-    throw new HttpErro(400, 'Escala da interface inválida (use 90, 100, 110 ou 120).');
+    throw new HttpErro(400, 'Espaçamento inválido (use 90, 100, 110 ou 120).');
   }
+  const tipoRaw = b.tipo_fonte === undefined || b.tipo_fonte === null || b.tipo_fonte === '' ? 'padrao' : String(b.tipo_fonte).trim();
+  if (!TIPOS_FONTE_ACESS.includes(tipoRaw)) {
+    throw new HttpErro(400, 'Tipo de fonte inválido (use padrao, legivel ou mono).');
+  }
+  const velRaw = b.velocidade_voz === undefined || b.velocidade_voz === null || b.velocidade_voz === '' ? 1 : Number(b.velocidade_voz);
+  if (!Number.isFinite(velRaw) || !VELOCIDADES_VOZ_ACESS.includes(velRaw)) {
+    throw new HttpErro(400, 'Velocidade da voz inválida (use 0.75, 1, 1.25, 1.5, 1.75 ou 2).');
+  }
+  const vlibrasPos = normalizarVlibrasPos(b.vlibras_pos, true);
   return {
     tamanho_fonte: fonteRaw,
     escala: escalaRaw,
+    tipo_fonte: tipoRaw,
     leitor_tela: lerBoolAcess(b.leitor_tela, 'Modo leitor de tela'),
+    velocidade_voz: velRaw,
     alto_contraste: lerBoolAcess(b.alto_contraste, 'Modo alto contraste'),
+    vlibras_pos_json: vlibrasPos ? JSON.stringify(vlibrasPos) : null,
+    vlibras_pos: vlibrasPos,
   };
 }
 
@@ -252,17 +292,27 @@ function formatarAcessibilidade(row, usuarioId) {
       usuario_id: usuarioId,
       tamanho_fonte: 100,
       escala: 100,
+      tipo_fonte: 'padrao',
       leitor_tela: false,
+      velocidade_voz: 1,
       alto_contraste: false,
+      vlibras_pos: null,
       atualizado_em: null,
     };
   }
+  const fonte = Number(row.tamanho_fonte || 100);
+  const escala = Number(row.escala || 100);
+  const tipo = String(row.tipo_fonte || 'padrao');
+  const vel = Number(row.velocidade_voz || 1);
   return {
     usuario_id: Number(row.usuario_id || usuarioId),
-    tamanho_fonte: Number(row.tamanho_fonte || 100),
-    escala: Number(row.escala || 100),
+    tamanho_fonte: FONTES_ACESS.includes(fonte) ? fonte : 100,
+    escala: ESCALAS_ACESS.includes(escala) ? escala : 100,
+    tipo_fonte: TIPOS_FONTE_ACESS.includes(tipo) ? tipo : 'padrao',
     leitor_tela: Boolean(Number(row.leitor_tela)),
+    velocidade_voz: VELOCIDADES_VOZ_ACESS.includes(vel) ? vel : 1,
     alto_contraste: Boolean(Number(row.alto_contraste)),
+    vlibras_pos: normalizarVlibrasPos(row.vlibras_pos_json, false),
     atualizado_em: row.atualizado_em || null,
   };
 }

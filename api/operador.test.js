@@ -18,20 +18,43 @@ test('validaAcessibilidade aceita faixas validas e rejeita valores fora da faixa
     operadorRouter.validaAcessibilidade({
       tamanho_fonte: 140,
       escala: 110,
+      tipo_fonte: 'legivel',
       leitor_tela: true,
+      velocidade_voz: 1.5,
       alto_contraste: 1,
+      vlibras_pos: { x_pct: 25, y_pct: 40 },
     }),
-    { tamanho_fonte: 140, escala: 110, leitor_tela: 1, alto_contraste: 1 },
+    {
+      tamanho_fonte: 140,
+      escala: 110,
+      tipo_fonte: 'legivel',
+      leitor_tela: 1,
+      velocidade_voz: 1.5,
+      alto_contraste: 1,
+      vlibras_pos_json: '{"x_pct":25,"y_pct":40}',
+      vlibras_pos: { x_pct: 25, y_pct: 40 },
+    },
   );
 
   assert.deepEqual(
     operadorRouter.validaAcessibilidade({}),
-    { tamanho_fonte: 100, escala: 100, leitor_tela: 0, alto_contraste: 0 },
+    {
+      tamanho_fonte: 100,
+      escala: 100,
+      tipo_fonte: 'padrao',
+      leitor_tela: 0,
+      velocidade_voz: 1,
+      alto_contraste: 0,
+      vlibras_pos_json: null,
+      vlibras_pos: null,
+    },
   );
 
   assert.throws(() => operadorRouter.validaAcessibilidade({ tamanho_fonte: 160 }), /Tamanho da fonte inválido/);
   assert.throws(() => operadorRouter.validaAcessibilidade({ tamanho_fonte: 105 }), /Tamanho da fonte inválido/);
-  assert.throws(() => operadorRouter.validaAcessibilidade({ escala: 150 }), /Escala da interface inválida/);
+  assert.throws(() => operadorRouter.validaAcessibilidade({ escala: 150 }), /Espaçamento inválido/);
+  assert.throws(() => operadorRouter.validaAcessibilidade({ tipo_fonte: 'comic' }), /Tipo de fonte inválido/);
+  assert.throws(() => operadorRouter.validaAcessibilidade({ velocidade_voz: 5 }), /Velocidade da voz inválida/);
   assert.throws(() => operadorRouter.validaAcessibilidade({ leitor_tela: 'talvez' }), /Modo leitor de tela inválido/);
 });
 

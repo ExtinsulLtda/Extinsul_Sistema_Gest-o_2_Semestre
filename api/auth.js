@@ -684,7 +684,7 @@ router.post('/login/confirmar-nome', wrap(async (req, res) => {
     montarUsuarioSessao(u, u.id),
     U.getConfig().catch(() => ({ ...U.CONFIG_PADRAO })),
     db.execute({
-      sql: 'SELECT usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em FROM usuario_acessibilidade WHERE usuario_id = ?',
+      sql: 'SELECT usuario_id, tamanho_fonte, escala, tipo_fonte, leitor_tela, velocidade_voz, alto_contraste, vlibras_pos_json, atualizado_em FROM usuario_acessibilidade WHERE usuario_id = ?',
       args: [u.id],
     }).catch(() => ({ rows: [] })),
   ]);
@@ -715,9 +715,11 @@ router.get('/eu', exige(), wrap(async (req, res) => {
 }));
 
 // Acessibilidade por usuário (todos os perfis autenticados: Gerente, Operador e Motorista)
+const COLS_ACESS = 'usuario_id, tamanho_fonte, escala, tipo_fonte, leitor_tela, velocidade_voz, alto_contraste, vlibras_pos_json, atualizado_em';
+
 async function obterAcessibilidade(req, res) {
   const rs = await db.execute({
-    sql: 'SELECT usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em FROM usuario_acessibilidade WHERE usuario_id = ?',
+    sql: `SELECT ${COLS_ACESS} FROM usuario_acessibilidade WHERE usuario_id = ?`,
     args: [req.user.id],
   });
   res.json(U.formatarAcessibilidade(rs.rows[0], req.user.id));
@@ -727,18 +729,31 @@ async function salvarAcessibilidade(req, res) {
   const pref = U.validaAcessibilidade(req.body || {});
   const agora = new Date().toISOString();
   await db.execute({
-    sql: `INSERT INTO usuario_acessibilidade (usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em)
-          VALUES (?, ?, ?, ?, ?, ?)
+    sql: `INSERT INTO usuario_acessibilidade (usuario_id, tamanho_fonte, escala, tipo_fonte, leitor_tela, velocidade_voz, alto_contraste, vlibras_pos_json, atualizado_em)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(usuario_id) DO UPDATE SET
             tamanho_fonte = excluded.tamanho_fonte,
             escala = excluded.escala,
+            tipo_fonte = excluded.tipo_fonte,
             leitor_tela = excluded.leitor_tela,
+            velocidade_voz = excluded.velocidade_voz,
             alto_contraste = excluded.alto_contraste,
+            vlibras_pos_json = excluded.vlibras_pos_json,
             atualizado_em = excluded.atualizado_em`,
-    args: [req.user.id, pref.tamanho_fonte, pref.escala, pref.leitor_tela, pref.alto_contraste, agora],
+    args: [
+      req.user.id,
+      pref.tamanho_fonte,
+      pref.escala,
+      pref.tipo_fonte,
+      pref.leitor_tela,
+      pref.velocidade_voz,
+      pref.alto_contraste,
+      pref.vlibras_pos_json,
+      agora,
+    ],
   });
   const rs = await db.execute({
-    sql: 'SELECT usuario_id, tamanho_fonte, escala, leitor_tela, alto_contraste, atualizado_em FROM usuario_acessibilidade WHERE usuario_id = ?',
+    sql: `SELECT ${COLS_ACESS} FROM usuario_acessibilidade WHERE usuario_id = ?`,
     args: [req.user.id],
   });
   res.json({ ok: true, preferencias: U.formatarAcessibilidade(rs.rows[0], req.user.id) });

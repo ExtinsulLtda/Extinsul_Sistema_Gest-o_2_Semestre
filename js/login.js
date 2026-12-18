@@ -62,6 +62,9 @@
   function definirStatus(texto, tipo = '') {
     statusMsg.className = 'login-status' + (tipo ? ' ' + tipo : '');
     statusText.textContent = texto || '';
+    if (texto && window.Ex && Ex.notificarLeitor) {
+      Ex.notificarLeitor(texto, { erro: tipo === 'erro', tipo: 'status' });
+    }
   }
 
   function limparErroCampo(fieldEl, errEl) {
@@ -76,6 +79,9 @@
     fieldEl.classList.remove('shake');
     void fieldEl.offsetWidth;
     fieldEl.classList.add('shake');
+    if (msg && window.Ex && Ex.notificarLeitor) {
+      Ex.notificarLeitor(msg, { erro: true, tipo: 'erro' });
+    }
   }
 
   function atualizarIndicador({ erroEtapa = 0, finalizado = false } = {}) {
@@ -298,11 +304,13 @@
       }
       if (d.acessibilidade) {
         try {
-          const jsonPref = JSON.stringify(d.acessibilidade);
-          localStorage.setItem('extinsul_acess_global', jsonPref);
-          localStorage.setItem('extinsul_acess_user_' + d.usuario.id, jsonPref);
-          if (window.ExAcessibilidade && window.ExAcessibilidade.aplicar) {
-            window.ExAcessibilidade.aplicar(d.acessibilidade);
+          const temPendente = Boolean(localStorage.getItem('extinsul_acess_pendente_' + d.usuario.id));
+          if (!temPendente) {
+            const jsonPref = JSON.stringify(d.acessibilidade);
+            localStorage.setItem('extinsul_acess_user_' + d.usuario.id, jsonPref);
+            if (window.ExAcessibilidade && window.ExAcessibilidade.aplicar) {
+              window.ExAcessibilidade.aplicar(d.acessibilidade);
+            }
           }
         } catch { /* ignora */ }
       }

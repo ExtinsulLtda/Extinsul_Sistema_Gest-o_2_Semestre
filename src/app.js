@@ -7,11 +7,13 @@ app.disable('x-powered-by');
 
 const CSP_HEADER = [
   "default-src 'self'",
-  "script-src 'self' https://vlibras.gov.br https://*.vlibras.gov.br https://unpkg.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com https://vlibras.gov.br https://*.vlibras.gov.br",
-  "font-src 'self' data: https://fonts.gstatic.com https://vlibras.gov.br https://*.vlibras.gov.br",
+  "script-src 'self' 'wasm-unsafe-eval' blob: https://vlibras.gov.br https://*.vlibras.gov.br https://cdn.jsdelivr.net https://unpkg.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com https://vlibras.gov.br https://*.vlibras.gov.br https://cdn.jsdelivr.net",
+  "font-src 'self' data: https://fonts.gstatic.com https://vlibras.gov.br https://*.vlibras.gov.br https://cdn.jsdelivr.net",
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://viacep.com.br https://vlibras.gov.br https://*.vlibras.gov.br https://*.tile.openstreetmap.org https://unpkg.com http://localhost:3000 http://127.0.0.1:3000",
+  "connect-src 'self' blob: data: https://viacep.com.br https://vlibras.gov.br https://*.vlibras.gov.br https://cdn.jsdelivr.net https://*.tile.openstreetmap.org https://unpkg.com http://localhost:3000 http://127.0.0.1:3000",
+  "worker-src 'self' blob:",
+  "media-src 'self' blob: data: https:",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

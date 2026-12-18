@@ -279,7 +279,7 @@ async function migrar(opcoes = {}) {
     'motorista_status_personalizados', 'motorista_pedidos_estado',
     'motorista_visitas_clientes', 'motorista_comprovantes',
     'rotas_geocodificacao_cache', 'rotas_trajetos_cache',
-    'gerente_notificacoes_motorista',
+    'gerente_notificacoes_motorista', 'usuario_acessibilidade',
   ]);
   const alters = [];
   const addSeFalta = (tabela, col, def) => {
@@ -374,6 +374,10 @@ async function migrar(opcoes = {}) {
 
   addSeFalta('gerente_notificacoes_motorista', 'confirmado_em', 'TEXT');
   addSeFalta('gerente_notificacoes_motorista', 'confirmado_por', 'INTEGER REFERENCES usuarios(id)');
+
+  addSeFalta('usuario_acessibilidade', 'tipo_fonte', "TEXT NOT NULL DEFAULT 'padrao'");
+  addSeFalta('usuario_acessibilidade', 'velocidade_voz', 'REAL NOT NULL DEFAULT 1');
+  addSeFalta('usuario_acessibilidade', 'vlibras_pos_json', 'TEXT');
 
   if (alters.length) await db.batch(alters, 'write');
 
